@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="com.yules.app">
 
     <!-- Permissions -->
     <uses-permission android:name="android.permission.INTERNET" />
@@ -9,7 +10,7 @@
     <uses-permission android:name="android.permission.WAKE_LOCK" />
 
     <application
-        android:name=".CoupleCycleApp"
+        android:name="com.yules.app.CoupleCycleApp"
         android:allowBackup="true"
         android:dataExtractionRules="@xml/data_extraction_rules"
         android:fullBackupContent="@xml/backup_rules"
@@ -21,7 +22,7 @@
         android:usesCleartextTraffic="false">
         
         <activity
-            android:name=".MainActivity"
+            android:name="com.yules.app.MainActivity"
             android:exported="true"
             android:theme="@style/Theme.CoupleCycle">
             <intent-filter>
@@ -30,14 +31,7 @@
             </intent-filter>
         </activity>
 
-        <!-- Firebase Messaging Service -->
-        <service
-            android:name=".data.network.FCMService"
-            android:exported="false">
-            <intent-filter>
-                <action android:name="com.google.firebase.MESSAGING_EVENT" />
-            </intent-filter>
-        </service>
+
 
         <!-- WorkManager Boot Receiver is automatically registered by Room/WorkManager, but we can register custom if needed -->
     </application>
