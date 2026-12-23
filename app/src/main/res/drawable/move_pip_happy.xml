@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Twenty seconds: a tiny sway of two seconds, then only a blink now and then. -->
+<animation-list xmlns:android="http://schemas.android.com/apk/res/android" android:oneshot="false">
+    <item android:drawable="@drawable/pip_happy" android:duration="156" />
+    <item android:duration="144">
+        <rotate android:drawable="@drawable/pip_happy" android:fromDegrees="0.367" android:toDegrees="0.367" android:pivotX="50%" android:pivotY="90%" />
+    </item>
+    <item android:duration="145">
+        <rotate android:drawable="@drawable/pip_happy" android:fromDegrees="0.733" android:toDegrees="0.733" android:pivotX="50%" android:pivotY="90%" />
+    </item>
+    <item android:duration="292">
+        <rotate android:drawable="@drawable/pip_happy" android:fromDegrees="1.100" android:toDegrees="1.100" android:pivotX="50%" android:pivotY="90%" />
+    </item>
+    <item android:duration="117">
+        <rotate android:drawable="@drawable/pip_happy" android:fromDegrees="0.733" android:toDegrees="0.733" android:pivotX="50%" android:pivotY="90%" />
+    </item>
+    <item android:duration="96">
+        <rotate android:drawable="@drawable/pip_happy" android:fromDegrees="0.367" android:toDegrees="0.367" android:pivotX="50%" android:pivotY="90%" />
+    </item>
+    <item android:drawable="@drawable/pip_happy" android:duration="96" />
+    <item android:duration="116">
+        <rotate android:drawable="@drawable/pip_happy" android:fromDegrees="-0.367" android:toDegrees="-0.367" android:pivotX="50%" android:pivotY="90%" />
+    </item>
+    <item android:duration="369">
+        <rotate android:drawable="@drawable/pip_happy" android:fromDegrees="-0.733" android:toDegrees="-0.733" android:pivotX="50%" android:pivotY="90%" />
+    </item>
+    <item android:duration="242">
+        <rotate android:drawable="@drawable/pip_happy" android:fromDegrees="-0.367" android:toDegrees="-0.367" android:pivotX="50%" android:pivotY="90%" />
+    </item>
+    <item android:drawable="@drawable/pip_happy" android:duration="227" />
+    <item android:drawable="@drawable/pip_happy" android:duration="13300" />
+    <item android:drawable="@drawable/pip_happy_half" android:duration="120" />
+    <item android:drawable="@drawable/pip_happy_shut" android:duration="750" />
+    <item android:drawable="@drawable/pip_happy_half" android:duration="120" />
+    <item android:drawable="@drawable/pip_happy" android:duration="3710" />
+</animation-list>

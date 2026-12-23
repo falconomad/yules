@@ -1,156 +1,312 @@
 package com.yules.app
 
+import android.annotation.SuppressLint
+import android.app.Activity
+import android.app.KeyguardManager
+import android.content.ComponentName
+import android.content.pm.PackageManager
+import android.content.Intent
+import android.graphics.Color
+import android.os.Build
 import android.os.Bundle
-import androidx.activity.ComponentActivity
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.compose.setContent
-import androidx.activity.result.contract.ActivityResultContracts
-import androidx.activity.viewModels
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
-import androidx.compose.runtime.collectAsState
-import androidx.compose.runtime.getValue
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
-import com.yules.app.ui.screens.CycleTrackerScreen
-import com.yules.app.ui.screens.OnboardingScreen
-import com.yules.app.ui.screens.PartnerDashboardScreen
-import com.yules.app.ui.theme.CoupleCycleTheme
-import com.yules.app.ui.viewmodel.MainViewModel
-import com.google.android.gms.auth.api.signin.GoogleSignIn
-import com.google.android.gms.auth.api.signin.GoogleSignInOptions
-import com.google.android.gms.common.api.ApiException
-import com.google.android.gms.common.api.Scope
-import dagger.hilt.android.AndroidEntryPoint
+import android.os.SystemClock
+import android.view.HapticFeedbackConstants
+import android.view.Gravity
+import android.view.View
+import android.view.WindowManager
+import android.webkit.JavascriptInterface
+import android.webkit.RenderProcessGoneDetail
+import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import android.widget.Button
+import android.widget.FrameLayout
+import android.widget.ImageView
+import android.widget.LinearLayout
+import android.widget.TextView
+import org.json.JSONObject
+import org.json.JSONTokener
+import java.io.IOException
 
-@AndroidEntryPoint
-class MainActivity : ComponentActivity() {
+/** The page with Pip and Bo fills the screen. It is part of the app and is never loaded from the internet. */
+open class MainActivity : Activity() {
+    private lateinit var root: FrameLayout
+    private var web: WebView? = null
 
-    private val viewModel: MainViewModel by viewModels()
+    // How much the status bar and the navigation bar cover, in the page's own units.
+    @Volatile private var top = 0
+    @Volatile private var bottom = 0
+
+    // The privacy lock
+    private var door: View? = null
+    private var isOpen = false
+    private var isAsking = false
+    private var left = 0L
+
+    // True once the page has caught up after opening. What he already sees on opening needs no message.
+    @Volatile private var isWarm = false
+
+    // Her data, waiting until she has chosen where to save it
+    private var export: String? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (Build.VERSION.SDK_INT >= 24) deleteSharedPreferences("couple_cycle_prefs") // left over from the first version
+        root = FrameLayout(this)
+        root.setBackgroundColor(Color.rgb(255, 224, 234))
+        @Suppress("DEPRECATION")
+        root.systemUiVisibility = View.SYSTEM_UI_FLAG_LAYOUT_STABLE or View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN or
+            View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION or View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR or View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
+        root.setOnApplyWindowInsetsListener { _, insets ->
+            @Suppress("DEPRECATION") val under = insets.systemWindowInsetBottom
+            @Suppress("DEPRECATION") val over = insets.systemWindowInsetTop
+            val one = resources.displayMetrics.density
+            val hasKeyboard = under > 120 * one
+            // The keyboard makes the page shorter. The bars only lie on top of it.
+            root.setPadding(0, 0, 0, if (hasKeyboard) under else 0)
+            top = (over / one).toInt()
+            bottom = if (hasKeyboard) 0 else (under / one).toInt()
+            web?.evaluateJavascript("window.inset&&inset($top,$bottom)", null)
+            insets
+        }
+        setContentView(root)
+        open()
+    }
 
-        val gso = GoogleSignInOptions.Builder(GoogleSignInOptions.DEFAULT_SIGN_IN)
-            .requestEmail()
-            .requestScopes(Scope("https://www.googleapis.com/auth/drive.file"))
-            .build()
-        val googleSignInClient = GoogleSignIn.getClient(this, gso)
+    @SuppressLint("SetJavaScriptEnabled")
+    private fun open() {
+        val view = WebView(this)
+        view.setBackgroundColor(Color.rgb(255, 224, 234)) // solid: a see-through page can go wrong together with 3D
+        view.overScrollMode = View.OVER_SCROLL_NEVER
+        view.isVerticalScrollBarEnabled = false
+        view.isHapticFeedbackEnabled = true
+        view.settings.apply {
+            javaScriptEnabled = true
+            allowFileAccess = false
+            allowContentAccess = false
+            // Follows the text size of the phone, as far as the page stays readable.
+            textZoom = (resources.configuration.fontScale * 100).toInt().coerceIn(85, 130)
+        }
+        view.webViewClient = Pages()
+        view.addJavascriptInterface(Bridge(), "YulesNative")
+        if (BuildConfig.DEBUG) WebView.setWebContentsDebuggingEnabled(true)
+        root.addView(view, 0, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
+        web = view
+        view.loadUrl(START)
+    }
 
-        setContent {
-            CoupleCycleTheme {
-                Surface(
-                    modifier = Modifier.fillMaxSize(),
-                    color = MaterialTheme.colorScheme.background
-                ) {
-                    val firebaseUser by viewModel.currentUser.collectAsState()
-                    val userProfile by viewModel.userProfile.collectAsState()
-                    val partnerProfile by viewModel.partnerProfile.collectAsState()
-                    val loading by viewModel.loading.collectAsState()
-                    val linkError by viewModel.linkError.collectAsState()
+    // MARK: The privacy lock. Android itself asks for fingerprint, face, pattern or PIN. Yules never sees any of them.
 
-                    val googleSignInLauncher = rememberLauncherForActivityResult(
-                        contract = ActivityResultContracts.StartActivityForResult()
-                    ) { result ->
-                        val task = GoogleSignIn.getSignedInAccountFromIntent(result.data)
-                        try {
-                            val account = task.getResult(ApiException::class.java)
-                            if (account != null) {
-                                viewModel.handleGoogleSignInSuccess(account)
-                            }
-                        } catch (e: Exception) {
-                            e.printStackTrace()
-                        }
-                    }
+    private val isLocking get() = Store.read(this, "lock") == "true"
 
-                    when {
-                        firebaseUser == null -> {
-                            // Render Onboarding (Sign-In phase)
-                            OnboardingScreen(
-                                userProfile = null,
-                                loading = loading,
-                                linkError = null,
-                                onGoogleSignInClicked = {
-                                    googleSignInLauncher.launch(googleSignInClient.signInIntent)
-                                },
-                                onRoleSelected = {},
-                                onLinkCodeSubmitted = {},
-                                onSignOutClicked = {}
-                            )
-                        }
-                        userProfile == null -> {
-                            // Loading profile
-                            Box(
-                                modifier = Modifier.fillMaxSize(),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                CircularProgressIndicator()
-                            }
-                        }
-                        userProfile?.role.isNullOrEmpty() || userProfile?.partnerUid.isNullOrEmpty() -> {
-                            // Onboarding (Role selection & Linking phase)
-                            OnboardingScreen(
-                                userProfile = userProfile,
-                                loading = loading,
-                                linkError = linkError,
-                                onGoogleSignInClicked = {},
-                                onRoleSelected = { role ->
-                                    viewModel.selectRole(role)
-                                    // Set default values for cycle metrics when selecting Tracker role
-                                    if (role == "TRACKER") {
-                                        viewModel.saveCycleMetrics(
-                                            lastPeriodDate = java.time.LocalDate.now().minusDays(10),
-                                            cycleLength = 28,
-                                            periodLength = 5
-                                        )
-                                    }
-                                },
-                                onLinkCodeSubmitted = { code ->
-                                    viewModel.linkPartner(code)
-                                },
-                                onSignOutClicked = {
-                                    viewModel.signOut()
-                                }
-                            )
-                        }
-                        userProfile?.role == "TRACKER" -> {
-                            // Cycle Tracker Screen
-                            CycleTrackerScreen(
-                                userProfile = userProfile!!,
-                                partnerProfile = partnerProfile,
-                                onSaveCycleSettings = { date, cycleLen, periodLen ->
-                                    viewModel.saveCycleMetrics(date, cycleLen, periodLen)
-                                },
-                                onSaveDailyLog = { mood, symptoms ->
-                                    viewModel.logMood(mood, symptoms)
-                                },
-                                onUnlinkClicked = {
-                                    viewModel.unlinkPartner()
-                                },
-                                onSignOutClicked = {
-                                    viewModel.signOut()
-                                }
-                            )
-                        }
-                        userProfile?.role == "PARTNER" -> {
-                            // Partner Dashboard Screen
-                            PartnerDashboardScreen(
-                                userProfile = userProfile!!,
-                                partnerProfile = partnerProfile,
-                                onUnlinkClicked = {
-                                    viewModel.unlinkPartner()
-                                },
-                                onSignOutClicked = {
-                                    viewModel.signOut()
-                                }
-                            )
-                        }
-                    }
-                }
+    override fun onStart() {
+        super.onStart()
+        if (!isLocking) return hideDoor()
+        // Nothing of the page in the list of recent apps either.
+        window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        if (isOpen && SystemClock.elapsedRealtime() - left > 15_000) isOpen = false
+        if (isOpen) return
+        showDoor()
+        if (!isAsking) unlock()
+    }
+
+    override fun onStop() {
+        super.onStop()
+        left = SystemClock.elapsedRealtime()
+        isWarm = false
+        wearIcon()
+    }
+
+    /** Pip for her, Bo for him. Done while leaving, because some home screens close the app when its icon changes. */
+    private fun wearIcon() {
+        val isHis = Store.plan(this)?.isHis == true
+        val pip = ComponentName(packageName, "com.yules.app.MainActivity")
+        val bo = ComponentName(packageName, "com.yules.app.BoIcon")
+        val on = PackageManager.COMPONENT_ENABLED_STATE_ENABLED
+        val off = PackageManager.COMPONENT_ENABLED_STATE_DISABLED
+        if ((packageManager.getComponentEnabledSetting(bo) == on) == isHis) return
+        // First the new one, so that there is always an icon.
+        packageManager.setComponentEnabledSetting(if (isHis) bo else pip, on, PackageManager.DONT_KILL_APP)
+        packageManager.setComponentEnabledSetting(if (isHis) pip else bo, off, PackageManager.DONT_KILL_APP)
+    }
+
+    private fun unlock() {
+        @Suppress("DEPRECATION")
+        val ask = getSystemService(KeyguardManager::class.java).createConfirmDeviceCredentialIntent("Yules", "Unlock to open your diary")
+        if (ask == null) { // the phone no longer has a lock of its own
+            isOpen = true
+            return hideDoor()
+        }
+        isAsking = true
+        @Suppress("DEPRECATION")
+        startActivityForResult(ask, UNLOCK)
+    }
+
+    private fun showDoor() {
+        if (door != null) return
+        val one = resources.displayMetrics.density
+        val ink = Color.rgb(89, 36, 80)
+        door = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            setBackgroundColor(Color.rgb(246, 226, 238))
+            isClickable = true
+            addView(ImageView(context).apply { setImageResource(R.drawable.pip_tired) }, LinearLayout.LayoutParams((200 * one).toInt(), (200 * one).toInt()))
+            addView(TextView(context).apply { text = "Yules is locked"; textSize = 22f; setTextColor(ink); gravity = Gravity.CENTER; setPadding(0, 0, 0, (20 * one).toInt()) })
+            addView(Button(context).apply { text = "Unlock"; isAllCaps = false; textSize = 17f; setOnClickListener { unlock() } }, LinearLayout.LayoutParams((200 * one).toInt(), (56 * one).toInt()))
+        }
+        web?.visibility = View.INVISIBLE
+        root.addView(door)
+    }
+
+    private fun hideDoor() {
+        if (!isLocking) window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        door?.let { root.removeView(it) }
+        door = null
+        web?.visibility = View.VISIBLE
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onActivityResult(request: Int, result: Int, data: Intent?) {
+        @Suppress("DEPRECATION")
+        super.onActivityResult(request, result, data)
+        if (request == UNLOCK) {
+            isAsking = false
+            if (result == RESULT_OK) {
+                isOpen = true
+                hideDoor()
+            }
+        }
+        if (request == EXPORT) {
+            val text = export
+            export = null
+            val place = data?.data
+            if (result == RESULT_OK && place != null && text != null) {
+                try { contentResolver.openOutputStream(place)?.use { it.write(text.toByteArray()) } } catch (e: IOException) { }
             }
         }
     }
+
+    override fun onResume() {
+        super.onResume()
+        web?.onResume()
+    }
+
+    override fun onPause() {
+        web?.onPause()
+        super.onPause()
+    }
+
+    override fun onDestroy() {
+        root.removeAllViews()
+        web?.destroy()
+        web = null
+        super.onDestroy()
+    }
+
+    /** Back closes whatever is open in the page. Only then does it leave the app. */
+    @Deprecated("Deprecated in Java")
+    override fun onBackPressed() {
+        val view = web ?: return finish()
+        view.evaluateJavascript("(()=>{const b=document.querySelector('.sheet [data-a=shut],.sheet [data-a=notyet],[data-a=home],[data-a=back]');if(b)b.click();return !!b})()") {
+            if (it != "true") moveTaskToBack(true)
+        }
+    }
+
+    /** Hands the files in the "web" folder to the page. Nothing else may be opened in here. */
+    private inner class Pages : WebViewClient() {
+        override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest) = request.url.host != HOST
+
+        override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
+            if (request.url.host != HOST) return null
+            val name = request.url.lastPathSegment ?: "index.html"
+            val type = when (name.substringAfterLast('.')) {
+                "html" -> "text/html"
+                "css" -> "text/css"
+                "js" -> "text/javascript"
+                "woff2" -> "font/woff2"
+                "webp" -> "image/webp"
+                else -> "application/octet-stream"
+            }
+            return try {
+                WebResourceResponse(type, if (type.startsWith("text")) "utf-8" else null, assets.open(name))
+            } catch (e: IOException) {
+                WebResourceResponse("text/plain", "utf-8", 404, "Not found", emptyMap(), "".byteInputStream())
+            }
+        }
+
+        /** Android may end the page to save memory. Then it is opened again. */
+        override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
+            root.removeView(view)
+            view.destroy()
+            web = null
+            if (!isFinishing) open()
+            return true
+        }
+    }
+
+    /** Everything the page may ask of the phone. `api.js` is the other end. These calls do not arrive on the main thread. */
+    private inner class Bridge {
+        @JavascriptInterface
+        fun call(what: String, json: String): String {
+            val value = JSONTokener(json).nextValue()
+            when (what) {
+                "load" -> return Store.read(this@MainActivity, value.toString()) ?: "null"
+                "save" -> (value as? JSONObject)?.let { Store.write(this@MainActivity, it.getString("key"), if (it.isNull("data")) null else rawValue(json)) }
+                "plan" -> {
+                    val old = if (isWarm) Store.plan(this@MainActivity) else null
+                    Store.write(this@MainActivity, "plan", if (value is JSONObject) json else null)
+                    isWarm = value is JSONObject
+                    Courier.arrange(this@MainActivity)
+                    // She has said something new while he has Yules open.
+                    val new = Store.plan(this@MainActivity)
+                    if (old != null && new != null && old.isHis && new.isHis && new.sign.split(",").getOrNull(1) == "true" && (new.sign != old.sign || old.days.firstOrNull()?.day != Plan.key())) new.today?.let { Courier.show(this@MainActivity, new, it) }
+                }
+                "askNotifications" -> runOnUiThread {
+                    if (Build.VERSION.SDK_INT >= 33) requestPermissions(arrayOf("android.permission.POST_NOTIFICATIONS"), 1)
+                }
+                "haptic" -> runOnUiThread {
+                    web?.performHapticFeedback(if (value == "tick") HapticFeedbackConstants.CLOCK_TICK else if (value == "success") HapticFeedbackConstants.LONG_PRESS else HapticFeedbackConstants.VIRTUAL_KEY)
+                }
+                "share" -> runOnUiThread {
+                    startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, value.toString()), null))
+                }
+                "canLock" -> return getSystemService(KeyguardManager::class.java).isDeviceSecure.toString()
+                "lock" -> runOnUiThread {
+                    isOpen = true // she is already inside
+                    if (value == true) window.addFlags(WindowManager.LayoutParams.FLAG_SECURE) else window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+                }
+                "export" -> (value as? JSONObject)?.let {
+                    runOnUiThread {
+                        export = it.getString("text")
+                        try {
+                            @Suppress("DEPRECATION")
+                            startActivityForResult(Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("text/csv").putExtra(Intent.EXTRA_TITLE, it.getString("name")), EXPORT)
+                        } catch (e: android.content.ActivityNotFoundException) {
+                            export = null
+                        }
+                    }
+                }
+                "insets" -> return JSONObject().put("top", top).put("bottom", bottom).toString()
+            }
+            return "null"
+        }
+
+        /** The text of "data" exactly as the page sent it, whatever kind of value it is. */
+        private fun rawValue(json: String): String = when (val data = JSONObject(json).get("data")) {
+            is String -> JSONObject.quote(data)
+            else -> data.toString()
+        }
+    }
+
+    private companion object {
+        const val UNLOCK = 2
+        const val EXPORT = 3
+        const val HOST = "app.yules.invalid"
+        const val START = "https://$HOST/index.html"
+    }
 }
+
+/** The page itself. The icons in the manifest point here. */
+class Page : MainActivity()

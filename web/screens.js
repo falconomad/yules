@@ -1,0 +1,515 @@
+'use strict';
+// What is on screen, and what every button does.
+
+const S = { her: null, him: null, days: {}, partner: null, code: null, cheeky: true, week: [], done: null, quiet: false, lock: false, units: null, theme: 'mood', his: { on: true, at: '09:00' }, outbox: [] };
+
+/* ---- Days ---- */
+const iso = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+const day = text => midnight(text + 'T12:00');
+const short = d => d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
+/** Today's own words from her, if there are any. */
+const logged = () => S.days[iso(today())]?.mood ? S.days[iso(today())] : null;
+const mood = () => logged()?.mood || (expecting() ? null : expected(dayNow(), S.her.L, S.her.P));
+const message = () => S.week.find(d => d.day === iso(today()))?.text || '';
+
+/* ---- What the phone needs to know for its notifications and widgets ---- */
+function plan() {
+  if (S.her) {
+    const r = reminders(), extra = [], add = (d, text, at = '10:00') => { if (d >= today()) extra.push({ day: iso(d), ...clock(at), text }); };
+    if (!expecting()) {
+      const d = due(), last = S.her.periods[S.her.periods.length - 1];
+      if (r.period.on) {
+        if (r.period.days) add(plus(d, -r.period.days), `Your period may start in about ${r.period.days} ${r.period.days === 1 ? 'day' : 'days'}. Pack accordingly.`);
+        add(d, 'Your period may start around now. Tell Yules when it does.', '18:00');
+        for (const n of [2, 4]) add(plus(d, n), 'Has it started? One tap keeps Yules on track.', '18:00');
+      }
+      if (r.end.on && !last.e) add(plus(last.s, S.her.P), 'Is your period over? Tell Yules, and it learns your usual length.', '18:00');
+      if (r.pms.on) add(plus(d, -7), 'Tender days may be ahead. Stock up on snacks and patience.');
+      if (r.fertile.on) add(plus(newest(), S.her.L - 20), 'Your estimated fertile days start around now.');
+    }
+    return { role: 'her', name: S.her.name, ...clock(r.morning.at), morning: r.morning.on, hidden: !!S.quiet, sign: '', days: S.week.map(d => { const e = S.days[d.day], n = diff(day(d.day), newest()) + 1; return { day: d.day, text: d.text, mood: e?.sym?.includes('flirty') ? 'flirty' : e?.mood || (expecting() ? null : expected(n, S.her.L, S.her.P)) }; }), extra, daily: r.pill.on ? [{ id: 'pill', ...clock(r.pill.at), text: 'Time for your pill.' }] : [] };
+  }
+  if (S.him) return { role: 'him', name: S.him.name, ...clock(S.his.at), morning: S.his.on, hidden: !!S.quiet, sign: S.him.sign, days: S.week.map(d => ({ day: d.day, text: d.text, mood: d.day === iso(today()) ? S.him.look : null })), extra: [], daily: [] };
+  return null;
+}
+const publish = () => native('plan', plan()).catch(() => {});
+
+/* ---- Changes wait here until the server has them. So everything can also be written down without a connection. ---- */
+const row = (d, e) => ({ day: d, mood: e.mood, symptoms: e.sym, flow: e.flow, intimacy: e.intimacy, pill: !!e.pill, mucus: e.mucus, weight: e.weight, temperature: e.temperature, note: e.note || null });
+function apply(c) {
+  if (c.do === 'log') isEmpty(c.entry) ? delete S.days[c.day] : S.days[c.day] = c.entry;
+  if (c.do === 'period') {
+    const s = day(c.start), near = S.her.periods.find(p => Math.abs(diff(p.s, s)) < 15), e = c.end ? day(c.end) : near?.e && near.e >= s && diff(near.e, s) < 15 ? near.e : null;
+    S.her.periods = [...S.her.periods.filter(p => Math.abs(diff(p.s, s)) >= 15), { s, e }].sort((a, b) => a.s - b.s);
+  }
+  if (c.do === 'unperiod') S.her.periods = S.her.periods.filter(p => iso(p.s) !== c.start);
+  if (c.do !== 'log' && S.her.learns) {
+    // The same rule as `learn` in the database.
+    const all = S.her.periods, mean = list => Math.round(list.reduce((a, b) => a + b, 0) / list.length), gaps = all.slice(1).map((p, i) => diff(p.s, all[i].s)).filter(n => n >= 20 && n <= 90).slice(-6), flows = all.filter(p => p.e).map(p => diff(p.e, p.s) + 1).slice(-6);
+    if (gaps.length) S.her.L = mean(gaps);
+    if (flows.length) S.her.P = mean(flows);
+  }
+}
+const deliver = c => c.do === 'log' ? isEmpty(c.entry) ? api.hers('day_logs?day=eq.' + c.day, { method: 'DELETE' }) : api.hers('day_logs', { method: 'POST', body: row(c.day, c.entry), prefer: 'resolution=merge-duplicates,return=minimal' })
+  : c.do === 'period' ? api.hers('rpc/record_period', { method: 'POST', body: { p_start: c.start, p_end: c.end || null } }) : api.hers('rpc/remove_period', { method: 'POST', body: { p_start: c.start } });
+async function empty() {
+  S.outbox = S.outbox.filter(c => c.who === api.session?.id);
+  while (S.outbox.length) {
+    try { await deliver(S.outbox[0]); } catch (e) {
+      if (e.kind !== 'server') throw e;
+      S.outbox.shift();                      // the server will never take it: don't block everything behind it
+      await save('outbox', S.outbox);
+      throw e;
+    }
+    const sent = S.outbox.shift();
+    if (sent.do === 'log' && sent.day === iso(today()) && sent.entry.mood) S.news = true;
+    await save('outbox', S.outbox);
+  }
+}
+/** If she has said something new today, his phone hears it now. */
+async function tellHim() {
+  if (!S.news || !S.partner) return null;
+  S.news = false;
+  const state = await api.tell(iso(today()));
+  if (state === 'busy') { S.news = true; setTimeout(tellHim, 21000); }
+  return state;
+}
+const keepHer = () => save('her', { her: { ...S.her, periods: S.her.periods.map(p => ({ s: iso(p.s), e: p.e && iso(p.e) })), due: S.her.due && iso(S.her.due) }, cheeky: S.cheeky, theme: S.theme, days: S.days, partner: S.partner, week: S.week });
+const readHer = o => { Object.assign(S, o, { her: { ...o.her, periods: o.her.periods.map(p => ({ s: day(p.s), e: p.e ? day(p.e) : null })), due: o.her.due ? day(o.her.due) : null } }); };
+
+/* ---- Fetching ---- */
+async function fetchHer() {
+  await empty();
+  const now = iso(today()), [p, s, l, x, w] = await Promise.all([
+    api.hers('profiles?select=name,cycle_length,period_length,cheeky,learns,reminders,theme,due_date,share_pregnancy'), api.hers('periods?select=start_date,end_date&order=start_date'),
+    api.hers('day_logs?select=day,mood,symptoms,flow,intimacy,pill,mucus,weight,temperature,note&order=day.desc&limit=1000'), api.hers('partners?select=name'),
+    api.hers('rpc/my_week', { method: 'POST', body: { p_today: now } })]);
+  if (!p.length || !s.length) { S.half = p[0]?.name; return false; }
+  if (S.outbox.length) return true;          // something was written down meanwhile: the next round has it all
+  const f = p[0];
+  S.her = { name: f.name, L: f.cycle_length, P: f.period_length, learns: f.learns, rem: f.reminders, due: f.due_date ? day(f.due_date) : null, shares: f.share_pregnancy, periods: s.map(x => ({ s: day(x.start_date), e: x.end_date ? day(x.end_date) : null })) };
+  S.cheeky = f.cheeky;
+  S.theme = f.theme;
+  S.days = Object.fromEntries(l.map(({ day: d, symptoms, ...e }) => [d, { ...e, sym: symptoms, note: e.note || '' }]));
+  S.partner = x[0]?.name || null;
+  if (S.partner) S.code = null;
+  S.week = w;
+  await keepHer();
+  publish();
+  return true;
+}
+function takeHim(v) {
+  const flirty = v.symptoms.includes('flirty');
+  S.him = { name: v.name, mood: v.mood, look: flirty ? 'flirty' : v.mood, baby: v.expecting, fromHer: v.from_her, sym: v.symptoms, sign: [v.mood, v.from_her, v.symptoms].join() };
+  S.week = v.week;
+}
+/** False: she has removed him. */
+async function fetchHim() {
+  const v = await api.his('partner_view', { p_token: S.token, p_today: iso(today()) });
+  if (!v) return false;
+  takeHim(v);
+  await save('him', { day: iso(today()), view: v });
+  publish();
+  return true;
+}
+/** `keepBox`: her login ran out, but what she wrote down offline must survive until she is back. */
+async function forget(keepBox) {
+  Object.assign(S, { her: null, him: null, days: {}, partner: null, code: null, week: [], token: null, done: null, half: null, theme: 'mood', cheeky: true });
+  if (!keepBox) S.outbox = [];
+  for (const k of ['her', 'him', 'token', 'done', 'asked', ...(keepBox ? [] : ['outbox', 'lock'])]) await save(k, null);
+  if (!keepBox) S.lock = false;
+  await native('plan', null);
+}
+
+const isDone = tip => S.done?.day === iso(today()) && S.done.tips.includes(tip);
+
+/* ---- The app ---- */
+class App extends Tracker {
+  /** Shows what was known last time at once, then asks the server. */
+  async start() {
+    const his = await load('his');
+    [api.session, S.token, S.done, S.quiet, S.lock, S.units, S.asked, S.outbox] = await Promise.all(['session', 'token', 'done', 'quiet', 'lock', 'units', 'asked', 'outbox'].map(load));
+    S.outbox ||= [];
+    if (his) S.his = his;
+    if (S.token) {
+      const old = await load('him');
+      this.be(1);
+      if (old && old.day === iso(today())) { takeHim(old.view); this.go('him'); } else this.go('waiting');
+    } else if (api.session) {
+      const old = await load('her');
+      if (old?.her?.periods) { readHer(old); this.go('her'); } else this.go('waiting');
+    } else return this.go('welcome');
+    await this.refresh();
+  }
+  be(who) { this.who = who; this.fitN = -1; this.look = null; this.wear(HELLO); }
+
+  async refresh() {
+    if (this.fetching || (!S.token && !api.session)) return;
+    this.fetching = true;
+    try {
+      if (S.token) {
+        const before = S.him?.sign, shown = this.view === 'him' && this.shownDay === iso(today());
+        if (!await fetchHim()) { await forget(); this.be(0); this.go('welcome'); this.tell('You’re no longer connected', 'Ask her for a new code to come back.'); return; }
+        if (!shown || before !== S.him.sign) {
+          if (this.view !== 'settings') this.go('him');
+          if (shown) { this.perform(); }
+        }
+      } else if (await fetchHer()) {
+        tellHim();
+        // Never pull the page away while she is choosing or writing something.
+        const calm = !$('.sheet', this.ui) && !/INPUT|TEXTAREA/.test(document.activeElement?.tagName);
+        if (this.view === 'waiting' || this.view === 'offline') this.go('her');
+        else if (this.view === 'her' && calm && (this.tab !== 'cycle' || this.day == null || this.shownDay !== iso(today()) || this.day === Math.min(S.her.L, dayNow()))) { if (this.tab === 'cycle') this.day = null; const y = $('.body', this.ui)?.scrollTop || 0; this.go('her'); if (y) $('.body', this.ui).scrollTop = y; }
+      } else { this.name ??= S.half; this.go('setup'); }
+    } catch (e) {
+      if (e.kind === 'signedout') { await forget(true); this.go('login'); this.fail(e.message); }
+      else if (this.view === 'waiting') this.go('offline');
+    } finally { this.fetching = false; }
+  }
+
+  draw() {
+    const v = this.view, gap = '<div class="gap"></div>', back = '<div class="top"><button class="quiet" data-a="back">Back</button></div>', err = '<p class="err" role="alert"></p>';
+    this.shownDay = iso(today());
+    if (v === 'her') return this.her();
+    if (v === 'him') return this.him();
+    if (v === 'feel') return this.feel();
+    if (v === 'diary') return this.diary();
+    if (v === 'settings') return this.settings();
+    this.wear(HELLO);
+    if (v === 'waiting') this.html(`${gap}<div class="body center"><p class="quip">One moment…</p></div>`);
+    if (v === 'offline') this.html(`${gap}<div class="body center"><h1>No connection</h1><p class="lead">Yules can’t reach its server right now.</p><button class="pill main" data-a="again">Try again</button></div>`);
+    if (v === 'welcome') this.html(`<div class="top"><span>Yules</span></div>${gap}<div class="body fade"><h1>One of you feels it.<br>Both of you know.</h1><p class="lead">Meet Pip. She dresses for how you feel.</p><div class="stackb"><button class="pill main" data-a="signup">I track my cycle</button><button class="pill" data-a="join">I have a secret code</button></div></div>`);
+    if (v === 'signup' || v === 'login') {
+      const isNew = v === 'signup';
+      this.html(`${back}${gap}<form class="body fade" novalidate><h1>${isNew ? 'Hello, you' : 'Welcome back'}</h1>${isNew ? '<label>Your name<input name="name" maxlength="40" autocomplete="given-name" required></label>' : ''}<label>Email<input name="email" type="email" autocomplete="username" autocapitalize="none" spellcheck="false"></label><label>Password<input name="password" type="password" autocomplete="${isNew ? 'new-password' : 'current-password'}"></label>${err}<button class="pill main" type="submit" data-a="${isNew ? 'account' : 'enter'}">${isNew ? 'Create my account' : 'Sign in'}</button><button class="quiet link" type="button" data-a="${isNew ? 'login' : 'signup'}">${isNew ? 'I already have an account' : 'I’m new here'}</button></form>`);
+      $('form', this.ui).addEventListener('submit', e => e.preventDefault());
+    }
+    if (v === 'setup') {
+      const d = this.first ??= plus(today(), -8);
+      this.html(`${gap}<div class="body fade"><h1>When did your last period start?</h1><p class="lead">That’s all Yules needs. It starts with a 28-day cycle and learns yours as you go.</p>${this.name ? '' : '<label>Your name<input name="name" maxlength="40"></label>'}<div class="step">Started<span><button data-a="first" data-v="-1" aria-label="A day earlier">−</button>${diff(today(), d) ? fmt(d) : 'Today'}<button data-a="first" data-v="1" aria-label="A day later">+</button></span></div>${err}<button class="pill main" data-a="plant">That’s it</button><button class="quiet link" data-a="out">Sign out</button></div>`);
+    }
+    if (v === 'join') {
+      this.html(`${back}${gap}<div class="body fade"><h1>Got her code?</h1><p class="lead">She makes it on her phone. It works once.</p><label>Your name<input name="name" maxlength="40" autocomplete="given-name"></label><input class="code" aria-label="Secret code" placeholder="ABCDE-12345" autocomplete="off" autocapitalize="characters" spellcheck="false">${err}<button class="pill main" data-a="open">Let me in</button></div>`);
+      $('.code', this.ui).addEventListener('input', e => { const r = e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 10); e.target.value = r.length > 5 ? r.slice(0, 5) + '-' + r.slice(5) : r; });
+    }
+    this.stage();
+  }
+  tell(title, text) {
+    this.banner.innerHTML = `<b>${esc(title)}</b>${esc(text)}`;
+    this.banner.classList.add('in');
+    clearTimeout(this.bannerTimer);
+    this.bannerTimer = setTimeout(() => this.banner.classList.remove('in'), 6000);
+  }
+  fail(text) { const e = $('.err', this.ui); if (e) { e.textContent = text; this.yv = 7; } else this.tell('Hm', text); }
+  her() {
+    if (this.tab === 'calendar') return this.calendar();
+    if (this.tab === 'insights') return this.insights();
+    if (this.tab === 'partner') return this.pair();
+    if (expecting()) return this.baby();
+    const { L } = S.her;
+    this.day = Math.min(L, this.day ?? dayNow());
+    this.html(`${this.head(S.her.name)}<div class="gap"></div><div class="body center"><button class="now" data-a="now"></button><div class="word" style="margin:4px 0 6px"></div><p class="quip"></p><p class="facts"></p><p class="common"></p><svg class="curve" role="slider" tabindex="0" aria-label="Day of the cycle" aria-valuemin="1" aria-valuemax="${L}"></svg><button class="pill wrong" style="margin-top:6px" data-a="wrong"></button></div>${this.tabs()}`);
+    const c = $('.curve', this.ui), set = e => { const r = c.getBoundingClientRect(); this.pick(1 + Math.round((e.clientX - r.left - 8) / (r.width - 16) * (L - 1))); };
+    let on = false;
+    c.addEventListener('pointerdown', e => { on = true; c.setPointerCapture(e.pointerId); set(e); });
+    c.addEventListener('pointermove', e => on && set(e));
+    for (const end of ['pointerup', 'pointercancel']) c.addEventListener(end, () => { on = false; });
+    c.addEventListener('keydown', e => { const s = { ArrowRight: 1, ArrowLeft: -1 }[e.key]; if (s) { e.preventDefault(); this.pick(this.day + s); } });
+    this.cyc();
+    this.stage();
+    if (dayNow() >= L - 1 && S.asked !== iso(today())) this.ask();
+  }
+  pair() {
+    this.wear(HELLO);
+    const p = S.partner && esc(S.partner), sw = `<div class="card">${this.toggle('cheeky', 'Cheeky messages', S.cheeky)}</div>`;
+    this.html(`${this.head('Partner')}<div class="gap"></div><div class="body center">${p ? `<h1>${p} is watching over you</h1><p class="lead">He sees your mood for today, what you add under Body and how to help. Everything else stays with you.</p>${sw}<button class="pill" data-a="remove">Remove ${p}</button>`
+      : S.code ? `<p class="lead" style="margin:0 0 4px">Only share this with your person</p><div class="secret">${S.code}</div><p class="facts" style="margin:6px 0 16px">Works once, for 24 hours</p><div class="stackb"><button class="pill main" data-a="share">Send code</button><button class="pill" data-a="code">Make a new one</button></div>`
+      : `<h1>Let someone in</h1><p class="lead">Make a secret code and send it to him. He can look, never touch.</p><button class="pill main" data-a="code">Make a secret code</button>`}</div>${this.tabs()}`);
+    this.stage();
+  }
+  sheet(html, label) {
+    const s = document.createElement('div');
+    s.className = 'sheet fade';
+    s.setAttribute('role', 'dialog');
+    s.setAttribute('aria-label', label);
+    s.innerHTML = html;
+    this.ui.append(s);
+    return s;
+  }
+  ask() {
+    const late = diff(today(), due());
+    this.sheet(`<h1>Has it started?</h1><p class="lead">${late > 0 ? `It was due ${late === 1 ? 'yesterday' : late + ' days ago'}. A few days either way is normal.` : late === 0 ? 'Yules expected it today.' : `Yules expects it around ${around()}.`}</p><div class="stackb"><button class="pill main" data-a="yes">Yes, today</button><button class="pill" data-a="other">Yes, another day</button><button class="quiet" data-a="notyet">Not yet</button></div>`, 'Has your period started?');
+  }
+  feel() {
+    const l = logged(), old = S.days[iso(today())], f = this.f ??= { mood: mood() || 'calm', sym: old ? [...old.sym] : [] }, m = MOODS[f.sym.includes('flirty') ? 'flirty' : f.mood], few = ['cramps', 'bloating', 'headache', 'fatigue', 'flirty'];
+    this.wear(m);
+    this.html(`<div class="top"><button class="quiet" data-a="home">Back</button></div><div class="gap"></div><div class="body center"><p class="facts">How do you really feel?</p>${word(m.name)}<div class="trio">${PICK.map(k => `<button class="chip" data-a="mood" data-v="${k}" aria-pressed="${k === f.mood}">${MOODS[k].name}</button>`).join('')}</div><div class="chips">${few.map(k => `<button class="chip" data-a="sym" data-v="${k}" aria-pressed="${f.sym.includes(k)}">${SYM[k][0]}</button>`).join('')}<button class="chip" data-a="more-today">More…</button></div><button class="pill main" data-a="save">${S.partner ? 'Save and tell ' + esc(S.partner) : 'Save for today'}</button>${l ? '<button class="quiet" data-a="forecast">Use the forecast again</button>' : ''}</div>`);
+    this.stage();
+  }
+
+  him() {
+    const h = S.him, m = MOODS[h.look] || HELLO, n = esc(h.name), sy = h.sym;
+    this.wear(m);
+    const tips = h.baby && !h.fromHer ? ['Ask what would make today easier. Then do exactly that.'] : h.mood ? [...sy.filter(x => x !== 'flirty').map(x => SYM[x][1]), m.tip] : ['Ask her how her day was. Then listen to the whole answer.'];
+    this.ti = (this.ti || 0) % tips.length;
+    // Every mission counts by itself. A new mood brings a new one.
+    const tip = this.mission = tips[this.ti], done = isDone(tip);
+    this.html(`${this.head(h.mood ? `${h.name} is ${h.fromHer ? '' : 'probably '}${m.name.toLowerCase()}` : h.baby ? `${h.name} is expecting` : h.name)}<button class="bubble" data-a="poke" style="margin-top:8px">${esc(message() || 'All quiet. Stay charming.')}</button><div class="gap"></div><div class="body" style="padding-bottom:26px"><div class="mission"><h2><span>Today’s mission</span><span>${sy.map(x => SYM[x][0]).join(', ')}</span></h2><p>${tip}</p><button class="hold${done ? ' done' : ''}"><span>${done ? 'Mission done. Legend.' : 'Hold when it’s done'}</span></button>${tips.length > 1 || done ? `<div class="two">${done ? '<button class="quiet" data-a="undone">Not done yet</button>' : ''}${tips.length > 1 ? '<button class="quiet" data-a="tip">Another one</button>' : ''}</div>` : ''}</div></div>`);
+    this.stage();
+    const b = $('.hold', this.ui);
+    let since = 0, note = 0;
+    if (done) { b.addEventListener('click', () => this.cheer()); return; }
+    const label = $('span', b), stop = () => { if (since) label.textContent = 'Keep holding'; since = 0; b.style.setProperty('--h', 0); };
+    const step = now => {
+      if (!since || !b.isConnected) return;
+      const q = Math.min(1, (now - since) / 850), x = Math.floor(q * 8);
+      b.style.setProperty('--h', q);
+      if (x > note) { note = x; buzz('tick'); this.kv += 1.5; }
+      if (q >= 1) { since = 0; this.finish(); } else requestAnimationFrame(step);
+    };
+    const go = () => { if (!since) { since = performance.now(); note = 0; requestAnimationFrame(step); } };
+    b.addEventListener('pointerdown', go);
+    for (const e of ['pointerup', 'pointerleave', 'pointercancel']) b.addEventListener(e, stop);
+    b.addEventListener('keydown', e => (e.key === ' ' || e.key === 'Enter') && !e.repeat && go());
+    b.addEventListener('keyup', stop);
+    b.addEventListener('contextmenu', e => e.preventDefault());
+  }
+  finish() {
+    S.done = { day: iso(today()), tips: [...(S.done?.day === iso(today()) ? S.done.tips : []), this.mission] };
+    save('done', S.done);
+    this.him();
+    this.cheer();
+  }
+  /** Confetti and a party trick. Also when he taps a finished mission. */
+  cheer() {
+    buzz('success');
+    this.trick = 0;
+    this.perform();
+    const w = this.el.clientWidth;
+    if (!calm) for (let i = 0; i < 46; i++) this.bit({ k: 'bar', x: w / 2 + (Math.random() - .5) * w * .7, y: this.el.clientHeight * .72, vx: (Math.random() - .5) * 260, vy: -330 - Math.random() * 300, g: 560, life: 2.2, s: 8 + Math.random() * 5, vr: (Math.random() - .5) * 16, c: ['#ff7fa6', '#ffd15c', '#7fd8bd', '#c49bff', '#fff'][i % 5] });
+  }
+  sure() {
+    const him = !!S.him, dim = document.createElement('button');
+    dim.className = 'dim';
+    dim.dataset.a = 'shut';
+    dim.setAttribute('aria-label', 'Close');
+    this.ui.append(dim);
+    this.sheet(`<h1>${him ? `Leave ${esc(S.him.name)}?` : 'Delete everything?'}</h1><p class="lead">${him ? 'You’ll need a new code to come back.' : 'Your account, dates and everything you wrote down are deleted for good. This can’t be undone.'}</p><div class="stackb"><button class="pill main" data-a="${him ? 'leave' : 'delete'}">${him ? 'Leave' : 'Delete my account'}</button><button class="quiet" data-a="shut">Keep it</button></div>`, 'Are you sure?');
+  }
+  /** Shows a change at once and sends it. Without a connection it waits on the phone. */
+  async change(c) {
+    S.outbox.push({ ...c, who: api.session.id });
+    apply(c);
+    await save('outbox', S.outbox);
+    await keepHer();
+    publish();
+    try { await fetchHer(); S.told = await tellHim(); return true; } catch (e) {
+      if (e.kind !== 'offline') throw e;
+      this.tell('Saved on this phone', 'It syncs as soon as you’re online.');
+      return false;
+    }
+  }
+  /** What really happened, in plain words. */
+  saved(synced) {
+    if (!synced) return ['Saved on this phone', 'It syncs as soon as you’re online.'];
+    const t = S.told, him = S.partner;
+    S.told = null;
+    return ['Saved', !t || t === 'nothing' ? 'Pip has it.' : t === 'sent' || t === 'busy' ? `${him} is being told right now.` : t === 'known' ? `${him} already knows.` : `${him} sees it when his phone next looks for news.`];
+  }
+  /** Changes one of her settings. */
+  async set(body) { await api.hers('profiles?name=not.is.null', { method: 'PATCH', body, prefer: 'return=minimal' }); await fetchHer(); }
+  typed(name, value) {
+    if (!value) return;
+    if (name === 'his') { S.his.at = value; save('his', S.his); return publish(); }
+    if (name === 'due') { if (expecting()) return this.run(this.ui, () => this.set({ due_date: value }).then(() => this.draw())); this.dueDraft = value; return; }
+    this.run(this.ui, () => this.set({ reminders: { ...S.her.rem, [name]: { ...reminders()[name], at: value } } }));
+  }
+
+  /** Runs something that needs the server. The button waits, and trouble is told in plain words. */
+  async run(b, job) {
+    if (b.classList.contains('busy')) return;
+    b.classList.add('busy');
+    try { await job(); } catch (e) {
+      if (!(e instanceof Trouble)) console.error(e);
+      if (e.kind === 'signedout') { await forget(true); this.go('login'); }
+      this.fail(e instanceof Trouble ? e.message : 'Something went wrong. Please try again.');
+    } finally { b.classList.remove('busy'); }
+  }
+  async inside(first) { this.day = null; this.tab = 'cycle'; this.go('her'); if (first) native('askNotifications'); }
+
+  act(a, v, b) {
+    const u = this.ui, value = n => $(`input[name=${n}]`, u)?.value.trim() || '', post = 'resolution=merge-duplicates,return=minimal';
+    switch (a) {
+      case 'signup': case 'login': return this.go(a);
+      case 'join': this.be(1); return this.go('join');
+      case 'back': this.be(0); return this.go('welcome');
+      case 'again': this.go('waiting'); return this.refresh();
+      case 'account': {
+        const name = value('name'), email = value('email'), password = $('input[name=password]', u).value;
+        if (!name) return this.fail('What should Yules call you?');
+        if (!/^\S+@\S+\.\S+$/.test(email)) return this.fail('That email address doesn’t look right.');
+        if (password.length < 8) return this.fail('Choose a longer password, at least 8 characters.');
+        return this.run(b, async () => {
+          this.name = name;
+          if (await api.signUp(email, password)) { this.go('setup'); }
+          else { this.go('login'); $('input[name=email]', u).value = email; $('.err', u).textContent = 'Check your email, open the link, then sign in here.'; }
+        });
+      }
+      case 'enter':
+        return this.run(b, async () => {
+          await api.signIn(value('email'), $('input[name=password]', u).value);
+          if (await fetchHer()) this.inside(true); else { this.name ??= S.half; this.go('setup'); }
+        });
+      case 'first': { const n = plus(this.first, +v); if (n <= today() && diff(today(), n) < 60) this.first = n; const typed = value('name'); this.draw(); const i = $('input[name=name]', u); if (i) i.value = typed; return; }
+      case 'plant': {
+        const name = this.name || value('name');
+        if (!name) return this.fail('What should Yules call you?');
+        return this.run(b, async () => {
+          await api.hers('profiles', { method: 'POST', body: { name }, prefer: post });
+          await api.hers('rpc/record_period', { method: 'POST', body: { p_start: iso(this.first) } });
+          await fetchHer();
+          this.inside(true);
+        });
+      }
+      case 'open': {
+        const code = $('.code', u).value, name = value('name');
+        if (!name) return this.fail('What should she call you?');
+        if (code.length < 11) return this.fail('That code looks too short.');
+        return this.run(b, async () => {
+          const token = await api.his('redeem_invite', { p_code: code, p_name: name });
+          if (!token) return this.fail('That code doesn’t open anything. Ask her for a new one.');
+          S.token = token;
+          await save('token', token);
+          await fetchHim();
+          this.kv += 9;
+          this.go('him');
+                    native('askNotifications');
+        });
+      }
+      case 'tab': this.tab = v; if (v === 'cycle') this.day = null; if (v === 'calendar') this.month = this.picked = null; this.go('her'); if (v === 'partner') this.refresh(); return;
+      case 'now': this.day = Math.min(S.her.L, dayNow()); return this.cyc();
+      case 'wrong':
+        if (this.day !== Math.min(S.her.L, dayNow())) { this.tab = 'calendar'; this.picked = plus(today(), this.day - Math.min(S.her.L, dayNow())); this.month = new Date(this.picked.getFullYear(), this.picked.getMonth(), 1, 12); return this.go('her'); }
+        this.f = null; return this.go('feel');
+      case 'home': this.day = null; return this.go('her');
+      case 'mood': this.f.mood = v; this.f.sym = this.f.sym.filter(x => x !== 'flirty'); return this.draw();
+      case 'sym': { const s = this.f.sym, i = s.indexOf(v); i < 0 ? s.push(v) : s.splice(i, 1); b.setAttribute('aria-pressed', i < 0); if (v === 'flirty') { if (i < 0) this.f.mood = 'happy'; this.draw(); } return; }
+      case 'save':
+        return this.run(b, async () => {
+          const synced = await this.change({ do: 'log', day: iso(today()), entry: { ...EMPTY(), ...S.days[iso(today())], ...this.f } });
+          this.day = null; this.go('her'); this.kv += 8; buzz('success');
+          this.tell(...this.saved(synced));
+        });
+      case 'forecast':
+        return this.run(b, async () => { const e = { ...EMPTY(), ...S.days[iso(today())], mood: null }; e.sym = e.sym.filter(x => x !== 'flirty'); await this.change({ do: 'log', day: iso(today()), entry: e }); this.day = null; this.go('her'); });
+      case 'more-today': this.on = today(); this.draft = { ...EMPTY(), ...structuredClone(S.days[iso(today())] || {}), ...this.f }; this.from = 'her'; return this.go('diary');
+      case 'today-diary': this.on = today(); this.draft = null; this.from = 'her'; return this.go('diary');
+      case 'yes':
+        return this.run(b, async () => { const ok = await this.change({ do: 'period', start: iso(today()) }); this.day = null; this.go('her'); this.kv += 8; buzz('success'); if (ok) this.tell('Recorded', `Next one around ${around()}.`); });
+      case 'other': case 'notyet':
+        S.asked = iso(today()); save('asked', S.asked);
+        if (a === 'notyet') return $('.sheet', u).remove();
+        this.tab = 'calendar'; this.month = null; this.picked = plus(today(), -1); this.go('her');
+        return this.tell('Which day?', 'Tap the day, then “Period started”.');
+      // Calendar
+      case 'month': this.month = new Date(this.month.getFullYear(), this.month.getMonth() + +v, 1, 12); buzz('tick'); return this.draw();
+      case 'date': { this.picked = day(v); buzz('tick'); if (this.picked.getMonth() !== this.month.getMonth()) { this.month = new Date(this.picked.getFullYear(), this.picked.getMonth(), 1, 12); return this.draw(); } for (const x of u.querySelectorAll('.d')) x.setAttribute('aria-pressed', x === b); return this.pickedDay(); }
+      case 'jump': this.tab = 'calendar'; this.picked = day(v); this.month = new Date(this.picked.getFullYear(), this.picked.getMonth(), 1, 12); return this.go('her');
+      case 'open-day': this.on = this.picked; this.draft = null; this.from = 'her'; return this.go('diary');
+      case 'start-here': case 'end-here': case 'unperiod':
+        return this.run(b, async () => {
+          const d = iso(this.picked), p = [...S.her.periods].reverse().find(p => p.s <= this.picked);
+          await this.change(a === 'start-here' ? { do: 'period', start: d } : a === 'end-here' ? { do: 'period', start: iso(p.s), end: d } : { do: 'unperiod', start: d });
+          buzz('success'); this.kv += 6; this.draw();
+        });
+      // Diary
+      case 'set': { const f = b.dataset.f; this.draft[f] = this.draft[f] === v ? null : v; if (f === 'mood') { this.draft.sym = this.draft.sym.filter(x => x !== 'flirty'); return this.draw(); } for (const x of b.parentNode.children) x.setAttribute('aria-pressed', x === b && this.draft[f] === v); return; }
+      case 'body': { const s = this.draft.sym, i = s.indexOf(v); i < 0 ? s.push(v) : s.splice(i, 1); if (v === 'flirty') { if (i < 0) this.draft.mood = 'happy'; return this.draw(); } return b.setAttribute('aria-pressed', i < 0); }
+      case 'pill': this.draft.pill = !this.draft.pill; return b.setAttribute('aria-checked', this.draft.pill);
+      case 'close-day': this.draft = null; return this.go(this.from);
+      case 'save-day': {
+        const { typed_weight: w, typed_temperature: t, ...e } = this.draft, bad = (x, lo, hi) => x != null && (x < lo || x > hi);
+        if (w !== undefined) e.weight = w.trim() ? stored('weight', w) ?? -1 : null;
+        if (t !== undefined) e.temperature = t.trim() ? stored('temperature', t) ?? -1 : null;
+        if (bad(e.weight, 20, 400)) return this.tell('Hm', 'That weight doesn’t look right.');
+        if (bad(e.temperature, 33, 43)) return this.tell('Hm', 'That temperature doesn’t look right.');
+        return this.run(b, async () => { const ok = await this.change({ do: 'log', day: iso(this.on), entry: e }); this.draft = null; this.day = null; this.go(this.from); this.kv += 8; buzz('success'); this.tell(...this.saved(ok)); });
+      }
+      // Settings
+      case 'settings': this.page = null; return this.go('settings');
+      case 'done': return this.go(S.him ? 'him' : 'her');
+      case 'page': this.page = v || null; return this.draw();
+      case 'sure': return this.sure();
+      case 'theme': return this.run(b, async () => { await this.set({ theme: v }); this.draw(); });
+      case 'units': S.units = imperial() ? null : 'imperial'; save('units', S.units); return this.draw();
+      case 'remind': return this.run(b, async () => { const r = reminders()[v]; await this.set({ reminders: { ...S.her.rem, [v]: { ...r, on: !r.on } } }); if (!r.on) native('askNotifications'); this.draw(); });
+      case 'ahead': return this.run(b, async () => { const r = reminders().period; await this.set({ reminders: { ...S.her.rem, period: { ...r, days: Math.max(0, Math.min(7, r.days + +v)) } } }); this.draw(); });
+      case 'learns': return this.run(b, async () => { await api.hers('profiles?name=not.is.null', { method: 'PATCH', body: { learns: !S.her.learns }, prefer: 'return=minimal' }); if (!S.her.learns) await api.hers('rpc/record_period', { method: 'POST', body: { p_start: iso(newest()) } }); await fetchHer(); this.draw(); });
+      case 'length': { const f = b.dataset.f, n = S.her[f] + +v; if (f === 'L' ? n < 20 || n > 90 : n < 1 || n > 14) return; return this.run(b, async () => { await this.set({ learns: false, [f === 'L' ? 'cycle_length' : 'period_length']: n }); this.draw(); }); }
+      case 'start-baby': {
+        const d = day($('input[name=due]', u).value || 'x'), left = diff(d, today());
+        if (!(left > -15 && left < 281)) return this.fail('That date doesn’t fit a pregnancy.');
+        return this.run(b, async () => { await this.set({ due_date: iso(d), share_pregnancy: false }); this.dueDraft = null; this.tab = 'cycle'; this.go('her'); this.kv += 8; });
+      }
+      case 'end-baby': return this.run(b, async () => { await this.set({ due_date: null, share_pregnancy: false }); S.asked = iso(today()); save('asked', S.asked); this.page = null; this.tab = 'cycle'; this.day = null; this.go('her'); });
+      case 'share-baby': return this.run(b, async () => { await this.set({ share_pregnancy: !S.her.shares }); this.draw(); });
+      case 'his-morning': S.his.on = !S.his.on; save('his', S.his); publish(); return this.draw();
+      case 'lock':
+        return this.run(b, async () => {
+          if (!S.lock && !await native('canLock')) return this.tell('No screen lock', 'Set up a PIN, fingerprint or face on this phone first.');
+          S.lock = !S.lock; await save('lock', S.lock); native('lock', S.lock); this.draw();
+        });
+      case 'export': return void native('export', { name: `Yules-${iso(today())}.csv`, text: this.table() });
+      case 'cheeky':
+        return this.run(b, async () => { await api.hers('profiles?name=not.is.null', { method: 'PATCH', body: { cheeky: !S.cheeky }, prefer: 'return=minimal' }); await fetchHer(); b.setAttribute('aria-checked', S.cheeky); });
+      case 'code':
+        return this.run(b, async () => { S.code = await api.hers('rpc/create_invite', { method: 'POST', body: {} }); this.kv += 7; this.draw(); });
+      case 'share': return void native('share', `Your secret code for Yules: ${S.code}\nIt works once, for 24 hours.`);
+      case 'remove':
+        return this.run(b, async () => { await api.hers('partners?name=not.is.null', { method: 'DELETE' }); S.partner = null; S.code = null; this.draw(); fetchHer().catch(() => {}); });
+      case 'poke': return this.perform();
+      case 'undone': S.done.tips = S.done.tips.filter(t => t !== this.mission); save('done', S.done); return this.him();
+      case 'tip': this.ti++; return this.him();
+      case 'shut': $('.dim', u)?.remove(); $('.sheet', u)?.remove(); return;
+      case 'quiet': S.quiet = !S.quiet; save('quiet', S.quiet); b.setAttribute('aria-checked', S.quiet); return void publish();
+      case 'leave':
+        return this.run(b, async () => { await api.his('partner_leave', { p_token: S.token }); await forget(); this.be(0); this.go('welcome'); });
+      case 'delete':
+        return this.run(b, async () => { await api.hers('rpc/delete_account', { method: 'POST', body: {} }); await api.keep(null); await forget(); this.name = this.first = null; this.go('welcome'); });
+      case 'out':
+        return this.run(b, async () => { await api.signOut(); await forget(); this.name = this.first = null; this.go('welcome'); });
+    }
+  }
+}
+
+/* ---- Go ---- */
+const app = new App(0);
+const fit = () => {
+  // The keyboard makes the page shorter instead of covering the fields.
+  const v = window.visualViewport, typing = /INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName);
+  if (v) { $('#desk').style.height = v.height + 'px'; scrollTo(0, 0); }
+  if (!app.view) return;
+  if (typing) { app.stage(); document.activeElement.scrollIntoView({ block: 'center' }); }
+  else if (app.view === 'her' && app.tab === 'cycle' && !expecting() && S.her) { app.cyc(); app.stage(); }
+  else app.stage();
+};
+(window.visualViewport || window).addEventListener('resize', fit);
+document.fonts?.ready.then(() => app.view && app.stage());
+native('insets').then(i => i && inset(i.top, i.bottom)).catch(() => {});
+/** Android tells how much of the screen its bars cover. */
+function inset(top, bottom) { const s = document.documentElement.style; s.setProperty('--top', top + 'px'); s.setProperty('--bottom', bottom + 'px'); if (app.view) app.stage(); }
+
+let last = 0, saved = 0;
+requestAnimationFrame(function loop(ms) {
+  const t = ms / 1000, real = Math.min(.2, t - last || .016);
+  last = t;
+  saved += real;
+  if (!window.still && (!app.restful || saved > .03)) { app.frame(t, Math.min(.05, saved), real); saved = 0; }
+  requestAnimationFrame(loop);
+});
+/** Called when the app comes back to the front, and every 20 seconds while he is looking or she is waiting for him. */
+const awake = () => { if (document.hidden) return; if (app.shownDay && app.shownDay !== iso(today())) { app.day = null; if (app.view === 'her') app.draw(); } app.refresh(); };
+document.addEventListener('visibilitychange', awake);
+setInterval(() => { if (!document.hidden && (S.token || S.code)) awake(); }, 20000);
+app.go('waiting');
+app.start().catch(e => { console.error(e); app.go('welcome'); });

@@ -1,0 +1,111 @@
+package com.yules.app
+
+import android.content.Context
+import org.json.JSONArray
+import org.json.JSONObject
+import org.json.JSONTokener
+import java.net.HttpURLConnection
+import java.net.URL
+import java.util.Calendar
+import java.util.Locale
+
+/** What the page wants to keep. Only this app can read it, and it is left out of backups. */
+object Store {
+    private fun prefs(context: Context) = context.getSharedPreferences("yules", Context.MODE_PRIVATE)
+    fun read(context: Context, key: String): String? = prefs(context).getString(key, null)
+    fun write(context: Context, key: String, json: String?) {
+        prefs(context).edit().apply { if (json == null) remove(key) else putString(key, json) }.commit()
+    }
+
+    fun plan(context: Context): Plan? = read(context, "plan")?.let { runCatching { Plan(JSONObject(it)) }.getOrNull() }
+}
+
+/** What the page worked out for the coming days. Notifications and widgets are made from it. */
+class Plan(val json: JSONObject) {
+    class Line(val day: String, val hour: Int, val minute: Int, val text: String?, val mood: String?) {
+        /** When it is due, in this phone's time. */
+        val time: Long
+            get() {
+                val (y, m, d) = day.split("-").map { it.toInt() }
+                return Calendar.getInstance().apply { clear(); set(y, m - 1, d, hour, minute) }.timeInMillis
+            }
+    }
+
+    val isHis = json.optString("role") == "him"
+    val name: String = json.optString("name")
+    val hidden = json.optBoolean("hidden")
+    val sign: String = json.optString("sign")
+    /** False: no message in the morning. The widget still shows it. */
+    val morning = json.optBoolean("morning", true)
+    private val hour = json.optInt("hour", 9)
+    private val minute = json.optInt("minute", 0)
+    val days = lines("days", hour, minute)
+    val extra = lines("extra", hour, 0)
+
+    /** These come back every day at the same time, even if the app is never opened: today's and tomorrow's. */
+    val daily: List<Line>
+        get() {
+            val list = json.optJSONArray("daily") ?: return emptyList()
+            return (0 until list.length()).map { list.getJSONObject(it) }.flatMap { one -> listOf(0, 1).map { Line(key(it), one.getInt("hour"), one.getInt("minute"), one.text("text"), null) } }
+        }
+
+    /** Everything that may ring. */
+    val bells get() = ((if (morning) days else emptyList()) + extra + daily).filter { it.text != null }
+    val today get() = days.firstOrNull { it.day == key() }
+
+    private fun lines(name: String, hour: Int, minute: Int): List<Line> {
+        val list = json.optJSONArray(name) ?: JSONArray()
+        return (0 until list.length()).map { list.getJSONObject(it) }.map { Line(it.getString("day"), it.optInt("hour", hour), it.optInt("minute", minute), it.text("text"), it.text("mood")) }
+    }
+
+    companion object {
+        fun key(ahead: Int = 0): String = Calendar.getInstance().apply { add(Calendar.DAY_OF_MONTH, ahead) }.let { String.format(Locale.ROOT, "%04d-%02d-%02d", it.get(Calendar.YEAR), it.get(Calendar.MONTH) + 1, it.get(Calendar.DAY_OF_MONTH)) }
+        fun JSONObject.text(name: String): String? = if (isNull(name)) null else optString(name)
+    }
+}
+
+/** The one question his phone asks while the page is closed: how is she today? Never call this on the main thread. */
+object Server {
+    private const val URL_ = "https://zxsysxgihnlxcgnanhbu.supabase.co/rest/v1/rpc/partner_view"
+    private const val KEY = "sb_publishable_c8yKtoC_rlskNOnyUYsvkQ_C9H5QW61"
+
+    /** Asks and stores. True if she has said something new herself. */
+    fun renew(context: Context): Boolean {
+        val old = Store.plan(context)?.takeIf { it.isHis } ?: return false
+        val token = Store.read(context, "token")?.let { JSONTokener(it).nextValue() as? String } ?: return false
+        val answer = ask(token) ?: return false
+        if (answer.trim() == "null") { // she has removed him
+            Store.write(context, "plan", null)
+            return false
+        }
+        return runCatching {
+            val view = JSONObject(answer)
+            val symptoms = view.getJSONArray("symptoms").let { list -> (0 until list.length()).map { list.getString(it) } }
+            val mood = with(Plan) { view.text("mood") }
+            val week = view.getJSONArray("week")
+            for (i in 0 until week.length()) week.getJSONObject(i).put("mood", if (i > 0) JSONObject.NULL else if ("flirty" in symptoms) "flirty" else mood ?: JSONObject.NULL)
+            // The same text as `sign` in screens.js.
+            val sign = listOf(mood ?: "", view.getBoolean("from_her").toString(), symptoms.joinToString(",")).joinToString(",")
+            Store.write(context, "plan", old.json.put("name", view.getString("name")).put("days", week).put("sign", sign).toString())
+            view.getBoolean("from_her") && (sign != old.sign || old.days.firstOrNull()?.day != Plan.key())
+        }.getOrDefault(false)
+    }
+
+    private fun ask(token: String): String? {
+        val line = runCatching { URL(URL_).openConnection() as HttpURLConnection }.getOrNull() ?: return null
+        return try {
+            line.connectTimeout = 10_000
+            line.readTimeout = 10_000
+            line.requestMethod = "POST"
+            line.doOutput = true
+            line.setRequestProperty("apikey", KEY)
+            line.setRequestProperty("Content-Type", "application/json")
+            line.outputStream.use { it.write(JSONObject().put("p_token", token).put("p_today", Plan.key()).toString().toByteArray()) }
+            if (line.responseCode == 200) line.inputStream.bufferedReader().use { it.readText() } else null
+        } catch (e: java.io.IOException) {
+            null
+        } finally {
+            line.disconnect()
+        }
+    }
+}

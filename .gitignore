@@ -1,26 +1,12 @@
-# Built-in Gradle files
 .gradle
+.kotlin
 build/
-app/build/
-
-# Local configuration file (sdk path, etc.)
 local.properties
-
-# Log files
 *.log
-
-# Android Studio / IDEA files
 .idea/
 *.iml
-*.ipr
-*.iws
-.navigation/
-
-# Output files
 *.apk
-*.aar
-*.ap_
-
-# OS files
+*.aab
 .DS_Store
-Thumbs.db
+xcuserdata/
+DerivedData/

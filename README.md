@@ -1,0 +1,57 @@
+# Yules
+
+A cycle app for couples. She enters one date and Pip acts out the mood of every day. He joins with her secret code and gets one mission a day from Bo. He can only look.
+
+| Folder | What it is |
+|---|---|
+| `web/` | The screens and the characters. Both apps use this same folder. |
+| `ios/` | iPhone app and widget. Open `ios/Yules.xcodeproj` in Xcode. |
+| `app/` | Android app and widget. Open this whole folder in Android Studio. |
+| `supabase/migrations/` | The database, step by step. All of it is already live. |
+| `supabase/functions/tell-partner/` | Tells his phone at once when she says how she feels. Already live. |
+| `design/` | The approved prototype. |
+
+## Run it on an iPhone
+1. Open `ios/Yules.xcodeproj`.
+2. Choose your iPhone at the top and press Run (Cmd R).
+3. If Xcode complains about signing: click the blue Yules icon, then for both targets (Yules and YulesWidgets) open Signing & Capabilities and choose your team.
+
+## Run it on Android
+1. In Android Studio choose Open and pick this folder.
+2. Wait until it has finished syncing, choose the phone and press Run.
+
+## How it fits together
+- `web/engine.js`: characters, outfits, movements, tricks. The drawing itself is the shader in `web/index.html`.
+- `web/tracker.js`: calendar, diary, insights, pregnancy, reminders, settings.
+- `web/screens.js`: what is on screen and what every button does.
+- `web/api.js`: the only file that talks to the phone (`native`) and to Supabase (`api`).
+- `ios/Yules/Bridge.swift` and `MainActivity.kt` answer `native`. `Courier` plans the notifications on both platforms.
+- The daily messages live in the table `messages`. Change them there and no app update is needed.
+- If Pip or Bo change their look, the pictures for widgets and notifications have to be made again (`ios/Shared/Characters.xcassets`, `app/src/main/res/drawable-nodpi`).
+
+## Widgets
+- iPhone: `ios/YulesWidgets/LiveCharacter.swift` explains how they move (the method of [k]Weather: clocks with special fonts work as shutters). Android: `res/drawable/move_*.xml`.
+- They hold still while the phone saves power or when animations are switched off.
+- His iPhone widget asks for news about every 15 minutes, less often at night, and at once when he taps Bo. Whoever hears first, widget or app, shows the message (`ios/Shared/News.swift`).
+- `Eyes.xcassets` and `*_half`, `*_shut` are made from the same shader as the characters.
+
+## Privacy
+- Her dates, moods and symptoms sit behind row level security: only her login can read them.
+- He has no account. His phone holds a long random key, and the database only stores its hash. `partner_view` gives him today's mood, her symptoms and finished messages. Never a date, a day number or the moods ahead.
+- Logins are in the iPhone's keychain, and in private app storage on Android. Neither is backed up.
+
+## Turn on instant messages to his iPhone
+Until this is done, his iPhone only looks for news when iOS allows it, which can take hours. It needs a paid Apple Developer account.
+1. Xcode: blue Yules icon, target **Yules** (not the widgets), Signing & Capabilities, **+ Capability**, **Push Notifications**. Run the app on his iPhone and open it once.
+2. developer.apple.com, Certificates, Identifiers & Profiles, Keys, **+**. Tick Apple Push Notifications service, for Sandbox & Production. Download the `.p8` file and note the Key ID. Apple lets you download it only once.
+3. Supabase, project yules, Edge Functions, Secrets. Add `APNS_KEY` (everything in the `.p8` file), `APNS_KEY_ID`, and `APNS_TEAM_ID` (`DA53C65A3V`).
+
+Never put the `.p8` file in this folder or in Git.
+
+If he uses Android: the app looks for news about every 5 to 15 minutes, less often while the phone sleeps. Instant delivery there needs a Firebase project and a small addition to the app. The server side is ready (`FCM_SERVICE_ACCOUNT`).
+
+## Not built yet
+- Instant messages to an Android partner, see above.
+- Resetting a forgotten password.
+- Other languages, and pill packs with a pause week.
+- Before publishing in Google Play: raise `compileSdk` and `targetSdk` to what Play asks for then, and check the page under the status bar.

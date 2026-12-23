@@ -1,0 +1,490 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>yules prototype</title>
+<meta name="claude:search" content="A playable prototype of yules, a cycle tracker for couples. Two linked phones: hers, where one recorded date is enough to forecast the mood of every day, acted out by Pip, a small pink character who dresses for each mood, and she corrects it only when it is wrong, and his, which opens with a secret code and where a mint character called Bo gives him one mission a day. Glossy 3D characters with outfits and tricks, pastel pink to white, soft sounds.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Nunito:wght@600;700;800&display=swap">
+<style>
+:root{color-scheme:light;--round:ui-rounded,"SF Pro Rounded","Nunito",system-ui,sans-serif}
+*{box-sizing:border-box;min-width:0;-webkit-tap-highlight-color:transparent}
+html,body{height:100%}
+body{margin:0;font:600 16px/1.35 var(--round);background:#ffe0ea;color:#7a0c40;overflow:hidden}
+button,input{font:inherit;color:inherit}button{border:0;background:none;cursor:pointer;padding:0}
+button:focus-visible,input:focus-visible{outline:3px solid currentColor;outline-offset:2px}
+#bar{height:52px;display:flex;align-items:center;justify-content:safe center;gap:2px;overflow-x:auto;scrollbar-width:none;padding:0 8px}#bar button{flex:none}
+#bar button{height:40px;padding:0 13px;font-size:15px;white-space:nowrap;border-radius:20px;font-weight:700;position:relative}
+#bar button[aria-pressed=true]{background:#b0004a;color:#fff}
+#bar .dot::after{content:"";position:absolute;top:6px;right:8px;width:9px;height:9px;border-radius:5px;background:#e5304f}
+#desk{height:calc(100% - 52px);display:flex;justify-content:center;align-items:center;gap:56px}
+.phone{position:relative;width:100%;height:100%;overflow:hidden;isolation:isolate;color:var(--ink);user-select:none;-webkit-user-select:none;border-radius:28px 28px 0 0}
+.phone[hidden]{display:none}
+.sky{position:absolute;inset:0;z-index:-2}
+canvas.me{position:absolute;z-index:-1;left:50%;translate:-50% 0;touch-action:none;transition:top .5s cubic-bezier(.3,1.3,.5,1),width .5s cubic-bezier(.3,1.3,.5,1),height .5s cubic-bezier(.3,1.3,.5,1),left .5s}
+.ui{position:absolute;inset:0;display:flex;flex-direction:column;padding:12px 20px 18px;pointer-events:none}
+.ui>*,.ui button,.ui input{pointer-events:auto}.gap{flex:1;pointer-events:none!important}
+.top{display:flex;justify-content:space-between;align-items:center;min-height:44px;font-size:20px;font-weight:800}
+.quiet{min-height:44px;font-weight:700;opacity:.75;font-size:15px}
+.center{text-align:center}
+.word{font-weight:700;font-size:clamp(64px,19vw,84px);line-height:1;letter-spacing:-.035em}
+.quip{font-size:21px;font-weight:800;margin:4px 0 2px}.facts{font-size:15px;margin:0;opacity:.85}
+.pill{min-height:54px;border-radius:var(--r);padding:0 24px;font-weight:800;font-size:17px;background:var(--glass);width:100%;transition:scale .15s}
+.pill:active,.tabs button:active,.chip:active{scale:.96}
+.pill.main{background:var(--acc);color:var(--on)}.pill[disabled]{opacity:.35}
+.stackb{display:grid;gap:10px}
+.tabs{display:flex;gap:4px;margin-top:10px}
+.tabs button{flex:1;height:46px;border-radius:var(--r);font-weight:700;font-size:16px;transition:scale .15s}
+.tabs [aria-pressed=true]{background:var(--acc);color:var(--on)}
+.moods button{font-size:clamp(12.5px,3.5vw,14.5px)}
+.chips{display:flex;flex-wrap:wrap;gap:8px;justify-content:center;margin:12px 0}
+.chip{min-height:44px;padding:0 16px;border-radius:var(--r);background:var(--glass);font-weight:700;font-size:15px;transition:scale .15s;display:inline-flex;align-items:center}
+.chip[aria-pressed=true]{background:var(--acc);color:var(--on)}
+.now{display:inline-flex;align-items:center;height:34px;padding:0 14px;border-radius:17px;font-size:15px;font-weight:700}
+.now.off{background:var(--glass)}
+.curve{height:88px;width:100%;touch-action:none;display:block;cursor:ew-resize;overflow:visible}
+label{display:block;font-size:14px;font-weight:700;margin:0 0 8px}
+input{display:block;width:100%;height:52px;border-radius:18px;border:0;background:var(--glass);padding:0 18px;font-size:17px;font-weight:700;margin-top:4px;user-select:text;-webkit-user-select:text}
+input::placeholder{color:inherit;opacity:.45}
+input.code{height:68px;text-align:center;font-size:27px;letter-spacing:.06em;text-transform:uppercase}
+h1{font-size:34px;line-height:1.05;margin:0 0 8px;font-weight:800;letter-spacing:-.02em}
+p{margin:0}.lead{font-size:17px;margin-bottom:16px}
+.secret{font-size:clamp(31px,9.6vw,40px);font-weight:800;letter-spacing:.02em;user-select:text;-webkit-user-select:text;font-variant-numeric:tabular-nums}
+.tip{background:var(--glass);border-radius:26px;padding:16px 20px;text-align:left;font-size:17px;line-height:1.35}
+.step{display:flex;align-items:center;justify-content:space-between;background:var(--glass);border-radius:18px;height:56px;padding:0 6px 0 18px;margin-bottom:8px;font-weight:700}
+.step span{display:flex;align-items:center;gap:2px;white-space:nowrap}.step button{width:44px;height:44px;border-radius:22px;font-size:24px;font-weight:700}
+.sheet{position:absolute;left:10px;right:10px;bottom:10px;z-index:4;background:#fffdfb;color:#33121d;border-radius:34px;padding:22px 20px 14px;box-shadow:0 12px 40px #0003;text-align:center;--acc:#b0004a;--on:#fff;--glass:#fdeaf0;--r:27px}
+.sheet h1{font-size:28px}.sw{width:52px;height:32px;border-radius:16px;background:#0002;position:relative;transition:background .2s}.sw::after{content:"";position:absolute;left:4px;top:4px;width:24px;height:24px;border-radius:12px;background:#fff;transition:left .2s}[aria-checked=true] .sw{background:var(--acc)}[aria-checked=true] .sw::after{left:24px}
+#list{position:fixed;inset:0;z-index:9;background:#fff1f5;overflow-y:auto;padding:0 16px 40px}#list[hidden]{display:none}#list>*{max-width:760px;margin-inline:auto}#list header{position:sticky;top:0;background:#fff1f5;display:flex;justify-content:space-between;align-items:center;height:60px}#list h1{font-size:26px;margin:0}#list h2{font-size:22px;margin:28px auto 8px}
+.pair{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:8px;font-size:15px}.pair p{border-radius:20px;padding:12px 15px;background:#fffdfb}.pair p+p{background:#b0004a;color:#fff}.pair b{display:block;font-size:13px;opacity:.7}
+.trio{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:12px}.trio .chip{justify-content:center;padding:0 4px}
+.err{min-height:24px;font-size:15px;font-weight:700;text-align:center;margin:8px 0}
+.phone.lock canvas.me{z-index:1;pointer-events:none}
+canvas.fx{position:absolute;left:0;top:0;width:100%;height:100%;translate:none;z-index:-1;pointer-events:none;transition:none}
+.pill,.tabs button,.chip,.bubble{transition:scale .15s,border-radius .6s cubic-bezier(.3,1.6,.5,1),background .5s}
+.word{white-space:nowrap}.word i{display:inline-block;font-style:normal;cursor:pointer;transition:transform .3s}
+.word i.pop{animation:pop .6s!important}@keyframes pop{40%{transform:translateY(-34px) rotate(14deg) scale(1.15)}}
+.m-happy .word i{animation:hap 1.5s calc(var(--i)*.09s) infinite}@keyframes hap{0%,55%,100%{transform:none}25%{transform:translateY(-10px) rotate(-3deg)}}
+.m-energetic .word i{animation:buz .5s calc(var(--i)*.05s) infinite alternate;font-weight:800}@keyframes buz{from{transform:skewX(-11deg) translateY(-4px)}to{transform:skewX(-11deg) translateY(4px)}}
+.m-calm .word i{animation:cal 5s calc(var(--i)*.35s) infinite alternate ease-in-out}@keyframes cal{to{transform:translateY(-7px)}}
+.m-sensitive .word i{animation:sen 2.6s calc(var(--i)*-.4s) infinite alternate ease-in-out}@keyframes sen{from{transform:rotate(-4deg)}to{transform:rotate(4deg) translateY(4px)}}
+.m-irritated .word{rotate:-3deg}.m-irritated .word i{animation:irr 2.8s infinite}@keyframes irr{0%,74%,100%{transform:none}78%,86%,94%{transform:translateX(-4px) rotate(-3deg)}82%,90%{transform:translateX(4px) rotate(3deg)}}
+.m-tired .word i{transform:translateY(calc(var(--i)*var(--i)*.5px)) rotate(calc(var(--i)*2.2deg))}
+.m-flirty .word i{animation:fli 1.3s calc(var(--i)*.03s) infinite}@keyframes fli{0%,40%,100%{transform:none}12%{transform:scale(1.13)}24%{transform:scale(1.02)}32%{transform:scale(1.09)}}
+.phone.quake{animation:quake .45s}@keyframes quake{20%,60%{transform:translate(-7px,5px)}40%,80%{transform:translate(7px,-4px)}}
+.bubble{position:relative;display:block;width:100%;text-align:left;background:#fff;border-radius:var(--r);padding:18px 22px;font-size:clamp(20px,6vw,24px);line-height:1.22;font-weight:800;box-shadow:0 8px 24px color-mix(in srgb,var(--ink) 12%,transparent)}
+.bubble::after{content:"";position:absolute;left:50%;bottom:-13px;width:28px;height:28px;background:#fff;border-radius:6px;translate:-50% 0;rotate:45deg}
+.mission{background:#fff;border-radius:30px;padding:16px 16px 12px;box-shadow:0 8px 24px color-mix(in srgb,var(--ink) 12%,transparent)}.mission h2{font-size:15px;margin:0 6px 2px;opacity:.75;font-weight:700;display:flex;justify-content:space-between;gap:8px}.mission p{font-size:18px;font-weight:800;margin:0 6px 12px;line-height:1.25}
+.hold{position:relative;overflow:hidden;width:100%;height:56px;border-radius:var(--r);background:color-mix(in srgb,var(--acc) 18%,#fff);font-weight:800;font-size:17px;touch-action:none}.hold::before{content:"";position:absolute;inset:0;background:color-mix(in srgb,var(--acc) 45%,#fff);transform-origin:left;transform:scaleX(var(--h,0))}.hold span{position:relative}
+.hold.done{background:var(--acc);color:#fff}.two{display:flex;gap:4px;margin-top:4px}.two .quiet{flex:1}
+.zz{position:absolute;pointer-events:none;font-weight:800;opacity:0;left:64%;top:22%;font-size:26px}
+.asleep .zz{animation:zz 3.6s infinite}.asleep .zz:nth-of-type(2){animation-delay:1.2s;font-size:20px}.asleep .zz:nth-of-type(3){animation-delay:2.4s;font-size:32px}
+@keyframes zz{0%{opacity:0;transform:none}25%{opacity:.8}100%{opacity:0;transform:translate(44px,-84px) rotate(16deg)}}
+.banner{position:absolute;left:10px;right:10px;top:10px;z-index:5;background:#fffdfb;color:#33121d;border-radius:24px;padding:13px 18px;font-size:15px;box-shadow:0 10px 30px #0003;translate:0 -150%;opacity:0;transition:translate .5s cubic-bezier(.3,1.4,.5,1),opacity .3s;text-align:left}
+.banner.in{translate:0 0;opacity:1}.banner b,.note b{display:block;font-weight:800}
+.clock{font-size:92px;font-weight:700;line-height:1;letter-spacing:-.03em;text-align:center}
+.widget{align-self:center;width:320px;max-width:100%;height:150px;border-radius:32px;background:var(--glass);margin-top:22px;padding:0 18px 0 150px;display:flex;flex-direction:column;justify-content:center}
+.widget b{font-size:28px;line-height:1.05;font-weight:800}.widget span{font-size:15px}
+.note{background:#fffdfbe8;color:#33121d;border-radius:24px;padding:14px 18px;font-size:15px;margin-top:14px}
+.fade{animation:in .45s cubic-bezier(.2,.9,.3,1)}@keyframes in{from{opacity:0;transform:translateY(14px)}}
+@media(min-width:900px){#bar [data-p]{display:none}.phone,.phone[hidden]{display:block;width:390px;height:min(820px,calc(100vh - 90px));border-radius:52px;box-shadow:0 0 0 10px #fff,0 30px 60px #b0004a33}.word{font-size:76px}.moods button{font-size:14px}.secret{font-size:38px}}
+@media(max-width:380px){#bar button{padding:0 11px;font-size:14px}}@media(max-height:720px){.word{font-size:58px}.curve{height:66px}h1{font-size:28px}}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style></head><body>
+<div id="bar"><button data-p="0" aria-pressed="true">Her</button><button data-p="1" aria-pressed="false">Him</button><button id="next">Next day</button><button id="texts">Texts</button><button id="jump">Due day</button></div>
+<main id="desk"></main>
+<div id="list" hidden role="dialog" aria-label="All messages"></div>
+
+<script id="fs" type="x-shader">#version 300 es
+precision highp float;
+// Two characters, one wardrobe. Nothing is a picture: every pixel is worked out, so it stays sharp at any size.
+// who 0: Pip, hers. who 1: Bo, his. fitN: what they wear, by mood. fit: 0 undressed ... 1 dressed.
+uniform vec2 res; uniform float time,kick,fit,wow,wink,lift; uniform int who,fitN; uniform vec2 pose,feet;
+uniform vec4 arms,body; // left angle, left forward, right angle, right forward | hop, roll, squash, stare
+uniform vec4 mA;        // joy anger sad sleep
+uniform vec3 top,bottom;
+out vec4 o; vec4 C; float D; vec3 HL,HR;
+const float SKIN=.75; const vec4 GREEN=vec4(.42,.78,.36,.6),WHITE=vec4(1.,.97,.95,.3),HOT=vec4(.93,.10,.38,.7),GOLD=vec4(1.,.78,.25,.8),INK=vec4(.20,.10,.17,.8);
+vec2 turn(vec2 v,float a){float c=cos(a),s=sin(a);return vec2(v.x*c-v.y*s,v.x*s+v.y*c);}
+float melt(float a,float b,float k){float h=max(k-abs(a-b),0.)/k;return min(a,b)-h*h*k*.25;}
+float cap(vec3 p,vec3 a,vec3 b,float r,float s){vec3 q=p-a,l=b-a;float h=clamp(dot(q,l)/dot(l,l),0.,1.);return length(q-l*h)-mix(r,s,h);}
+float ell(vec3 p,vec3 r){float k=length(p/r),m=length(p/(r*r));return k*(k-1.)/max(m,1e-4);}
+float ring(vec3 p,vec2 R,float r){float k=length(p.xz/R);return length(vec2((k-1.)*min(R.x,R.y),p.y))-r;}
+float cyl(vec3 p,float r,float h){vec2 d=vec2(length(p.xz)-r,abs(p.y)-h)+.03;return min(max(d.x,d.y),0.)+length(max(d,0.))-.03;}
+float box(vec3 p,vec3 b){vec3 q=abs(p)-b+.03;return length(max(q,0.))+min(max(q.x,max(q.y,q.z)),0.)-.03;}
+float heart2(vec2 p){p.x=abs(p.x);if(p.y+p.x>1.){vec2 a=p-vec2(.25,.75);return length(a)-.35355;}vec2 a=p-vec2(0,1),b=p-.5*max(p.x+p.y,0.);return sqrt(min(dot(a,a),dot(b,b)))*sign(p.x-p.y);}
+float heart(vec3 p,float s,float th){float d=heart2(p.xy/s+vec2(0,.55))*s;vec2 w=vec2(d,abs(p.z)-th)+.04;return(min(max(w.x,w.y),0.)+length(max(w,0.))-.04)*.85;}
+float rep(float a,float n){float w=6.2832/n;return mod(a+w*.5,w)-w*.5;}
+float idx(float a,float n){float w=6.2832/n;return mod(floor((a+w*.5)/w),n);}
+void put(float e,vec4 c,float k){C=mix(C,c,clamp(.5+.5*(D-e)/k,0.,1.));D=melt(D,e,k);}
+void wear(float e,vec4 c,float k){put(e*fit,c,k);}
+float leaf(vec3 p,vec3 at,float a,vec3 r){p-=at;p.xy=turn(p.xy,a);p.y-=r.y*.9;return ell(p,r)*.8;}
+void blossom(vec3 f,float s,vec4 c){float b=rep(atan(f.y,f.x),5.),l=length(f.xy);wear(ell(vec3(cos(b)*l-s*.62,sin(b)*l,f.z),vec3(.52,.42,.24)*s)*.85,c,.008);wear(length(f-vec3(0,0,s*.16))-s*.30,GOLD,.008);}
+void bow(vec3 p,float s,vec4 c){p.x=abs(p.x);wear(max(ell(p-vec3(s*.55,0,0),vec3(.55,.42,.24)*s),-(p.x*.9-abs(p.y)*1.6+s*.10)*-1.-s*9.)*.85,c,.01);wear(length(p)-s*.20,c,.02);}
+
+float skin(vec3 p){
+  if(who==0){float d=ell(p-vec3(0,-.12,0),vec3(.63,.60,.55));d=melt(d,cap(p,vec3(0,.12,0),vec3(.03,.52,0),.33,.09),.32);C=vec4(mix(vec3(1.,.44,.60),vec3(1.,.60,.71),smoothstep(-.6,.5,p.y)),SKIN);return d;}
+  vec3 q=p-vec3(0,-.12,0);vec3 r=abs(q/vec3(.59,.60,.50));float k=pow(dot(r*r*r,vec3(1)),.33333);
+  C=vec4(mix(vec3(.40,.80,.70),vec3(.62,.92,.82),smoothstep(-.6,.5,p.y)),SKIN);
+  float belly=smoothstep(.30,.24,length((p.xy-vec2(0,-.50))*vec2(.85,1.)))*step(0.,p.z);C.rgb=mix(C.rgb,vec3(.90,1.,.95),belly*.75);
+  return(k-1.)*.46;}
+
+void dressPip(vec3 q){
+  float t=time,a=atan(q.x,q.z);
+  if(fitN==0){vec3 r=q-vec3(0,.30,0);r.yz=turn(r.yz,.14);wear(ring(r,vec2(.44,.41),.030),GREEN,.01);float n=9.,i=idx(atan(r.x,r.z),n);r.xz=turn(r.xz,-i*6.2832/n*-1.);
+    blossom(r-vec3(0,.02,.44),.15,i==0.||i==3.||i==6.?vec4(1.,.98,.94,.5):i==1.||i==4.||i==7.?vec4(1.,.55,.30,.5):vec4(.86,.42,.86,.5));}
+  else if(fitN==1){float s=ell(q-vec3(0,-.12,0),vec3(.655,.625,.575));wear(max(s,abs(q.y-.20)-.080)*.8,vec4(abs(q.y-.20)<.026?HOT.rgb:WHITE.rgb,.1),.012);
+    vec3 L=vec3(-.52,-.16,.02),R=vec3(.52,-.16,.02);wear(cap(q,mix(L,HL,.62),mix(L,HL,.86),.118,.118),WHITE,.012);wear(cap(q,mix(R,HR,.62),mix(R,HR,.86),.118,.118),WHITE,.012);}
+  else if(fitN==2){float rib=.010*cos(a*30.);wear(max(ell(q-vec3(0,.12,0),vec3(.53,.60,.50))-rib,.22-q.y)*.8,vec4(.74,.50,.90,.02),.02);wear((ring(q-vec3(0,.24,0),vec2(.50,.47),.090)-rib)*.85,vec4(.95,.86,.98,.02),.02);wear(length(q-vec3(0,.78,0))-.13-.012*sin(q.x*50.)*sin(q.y*50.)*sin(q.z*50.),WHITE,.02);
+    vec3 m=q-HR-vec3(-.02,.07,.13);wear(max(cyl(m,.150,.135),-cyl(m-vec3(0,.08,0),.115,.10)),vec4(1.,.95,.90,.7),.01);wear(cyl(m-vec3(0,.055,0),.118,.012),vec4(.62,.33,.22,.7),.01);vec3 h=m-vec3(.16,0,0);wear(length(vec2(length(h.xy)-.070,h.z))-.024,vec4(1.,.95,.90,.7),.01);}
+  else if(fitN==3){float knit=.010*sin(a*30.+q.y*30.);wear((ring(q-vec3(0,-.42,0),vec2(.55,.50),.115)-knit)*.8,vec4(mix(vec3(.72,.62,.95),vec3(.96,.93,1.),smoothstep(-.2,.2,sin(a*14.))),.02),.03);
+    float b=1.+.06*sin(t*4.);wear(heart((q-vec3(0,-.50,.66))/b,.40,.075)*b,vec4(.94,.16,.34,.72),.01);}
+  else if(fitN==4){vec3 h=vec3(abs(q.x),q.yz);wear(melt(cap(h,vec3(.25,.26,0),vec3(.42,.46,0),.115,.085),cap(h,vec3(.42,.46,0),vec3(.40,.70,0),.080,.006),.05),vec4(.80,.05,.16,.85),.03);
+    wear(ring(q-vec3(0,-.44,0),vec2(.55,.50),.055),INK,.01);float b=rep(a,14.),l=length(q.xz);wear(cap(vec3(cos(b)*l,q.y+.44,sin(b)*l),vec3(.55,0,0),vec3(.69,0,0),.042,.004)*.85,vec4(.85,.85,.92,1.),.008);}
+  else if(fitN==5){float s=sin(t*.9)*.04;vec3 p=q;float d=melt(cap(p,vec3(0,.28,0),vec3(.12,.66,0),.36,.17),cap(p,vec3(.12,.66,0),vec3(.52+s,.68,.04),.165,.075),.10);d=melt(d,cap(p,vec3(.52+s,.68,.04),vec3(.70+s,.40,.08),.075,.045),.08);
+    float st=smoothstep(-.1,.1,sin((p.y+p.x*.9)*24.));wear(max(d,.20-p.y)*.85,vec4(mix(vec3(.48,.44,.82),vec3(.90,.88,1.),st),.05),.02);wear(ring(q-vec3(0,.23,0),vec2(.47,.44),.075),WHITE,.02);wear(length(q-vec3(.71+s,.32,.09))-.10,WHITE,.01);
+    float k=.010*sin(a*34.)*sin(q.y*46.),e=-.34-.07*cos(a)+.02*sin(a*3.);float w=max(ell(q-vec3(0,-.24,0),vec3(.77,.64,.70))-k,q.y-e);wear(w*.8,vec4(mix(vec3(.97,.62,.74),vec3(1.,.93,.95),smoothstep(-.1,.1,sin(q.y*30.))),0.),.02);wear((ring(q-vec3(0,e,0),vec2(.75,.68),.075)-k)*.75,vec4(1.,.88,.92,0.),.03);}
+  else{vec3 g=q-vec3(0,-.055-.17*lift,.57+.05*lift);g.yz=turn(g.yz,-.10-.35*lift);vec3 h=vec3(abs(g.x)-.185,g.yz);wear(heart(h,.32,.022),HOT,.006);wear(heart(h-vec3(0,0,.03),.235,.012),vec4(.35,.02,.14,1.),.004);wear(cap(vec3(abs(g.x),g.yz),vec3(0,.03,0),vec3(.08,.03,0),.018,.018),HOT,.006);wear(cap(vec3(abs(g.x),g.yz),vec3(.33,.04,-.02),vec3(.50,.05,-.35),.018,.018),HOT,.006);
+    vec3 b=q-vec3(-.26,.40,.22);b.xy=turn(b.xy,-.45);bow(b,.27,vec4(.98,.22,.42,.7));}}
+
+void dressBo(vec3 q){
+  float a=atan(q.x,q.z);
+  if(fitN==0){bow(q-vec3(0,-.42,.52),.20,HOT);vec3 b=q-HR-vec3(0,.02,.05);wear(cap(b,vec3(0,-.12,0),vec3(0,.14,0),.045,.135),vec4(1.,.96,.92,.2),.01);
+    blossom(b-vec3(-.10,.24,.10),.14,vec4(1.,.50,.66,.5));blossom(b-vec3(.11,.23,.10),.14,vec4(1.,.96,.90,.5));blossom(b-vec3(0,.36,.05),.15,vec4(1.,.62,.32,.5));wear(leaf(b,vec3(-.10,.15,0),.8,vec3(.06,.13,.03)),GREEN,.01);wear(leaf(b,vec3(.10,.15,0),-.8,vec3(.06,.13,.03)),GREEN,.01);}
+  else if(fitN==1){wear(max(ell(q-vec3(0,.16,0),vec3(.57,.50,.50)),.24-q.y)*.85,vec4(.98,.45,.25,.35),.015);{vec3 v=q-vec3(0,.28,.42);v.yz=turn(v.yz,-.38);wear(ell(v-vec3(0,0,.14),vec3(.36,.045,.32))*.8,vec4(1.,.86,.30,.35),.02);}wear(length(q-vec3(0,.66,0))-.045,WHITE,.01);
+    vec3 h=q-HR;h.x=abs(h.x);wear(cap(h,vec3(0),vec3(.20,0,0),.035,.035),vec4(.75,.78,.85,1.),.01);h=h.yxz;wear(cyl(h-vec3(0,.22,0),.135,.050),INK,.01);wear(cyl(h-vec3(0,.30,0),.095,.035),INK,.01);}
+  else if(fitN==2){wear(cyl(q-vec3(0,.52,0),.37,.13),WHITE,.02);float n=6.,b=rep(a,n),l=length(q.xz);wear(melt(length(vec3(cos(b)*l-.26,(q.y-.76)*1.1,sin(b)*l))-.21,length(q-vec3(0,.84,0))-.24,.08)*.9,WHITE,.03);
+    vec3 s=q-HR;wear(cap(s,vec3(0,-.12,0),vec3(0,.30,.03),.028,.028),vec4(.80,.52,.30,.3),.01);wear(ell(s-vec3(0,.38,.04),vec3(.10,.13,.045)),vec4(.80,.52,.30,.3),.02);bow(q-vec3(0,-.42,.52),.17,vec4(.95,.35,.35,.4));}
+  else if(fitN==3){vec3 b=q-vec3(0,-.46,.64);wear(box(b,vec3(.27,.155,.14)),vec4(mix(vec3(.55,.72,1.),vec3(1.),smoothstep(.10,.08,heart2(b.xy/.20+vec2(0,.55))*.2+.08)),.4),.01);wear(max(ell(b-vec3(.02*sin(q.y*30.),.17,0),vec3(.11,.17,.07))+.015*sin(q.x*40.+q.y*20.),-b.y)*.7,WHITE,.01);}
+  else if(fitN==4){wear(max(ell(q-vec3(0,.20,0),vec3(.57,.50,.53)),.25-q.y)*.85,GOLD,.015);wear(cap(q,vec3(0,.68,-.25),vec3(0,.68,.25),.055,.055),GOLD,.05);wear(ell(q-vec3(0,.26,.06),vec3(.66,.035,.66))*.7,GOLD,.02);
+    vec3 s=q-HL-vec3(.02,.03,.10);wear(ell(s,vec3(.33,.33,.055))*.8,vec4(.72,.75,.83,1.),.01);wear(length(vec2(length(s.xy)-.31,s.z))-.025,vec4(.60,.63,.72,1.),.01);wear(length(s-vec3(0,0,.09))-.055,INK,.01);}
+  else if(fitN==5){bow(q-vec3(0,-.42,.52),.20,INK);vec3 m=vec3(abs(q.x),q.yz);wear(melt(cap(m,vec3(.03,-.165,.51),vec3(.14,-.185,.50),.042,.034),cap(m,vec3(.14,-.185,.50),vec3(.22,-.125,.47),.034,.006),.03),INK,.01);
+    vec3 s=q-HR-vec3(0,.10,.02);wear(cyl(s,.32,.030),vec4(.84,.86,.93,1.),.01);vec3 c=s-vec3(0,.13,0);wear(max(cyl(c,.125,.105),-cyl(c-vec3(0,.06,0),.095,.08)),vec4(1.,.95,.95,.7),.01);wear(cyl(c-vec3(0,.04,0),.098,.01),vec4(.72,.40,.22,.7),.01);vec3 h=c-vec3(.13,0,0);wear(length(vec2(length(h.xy)-.055,h.z))-.020,vec4(1.,.95,.95,.7),.01);}
+  else{wear(cyl(q-vec3(0,.72,0),.33,.24),INK,.02);wear(cyl(q-vec3(0,.50,0),.56,.035),INK,.02);wear(cyl(q-vec3(0,.57,0),.342,.05),HOT,.01);bow(q-vec3(0,-.42,.52),.22,HOT);
+    vec3 r=q-HR;wear(cap(r,vec3(0,-.15,.05),vec3(0,.26,.05),.020,.018),GREEN,.01);vec3 s=r-vec3(0,.34,.05);wear(length(s*vec3(1.,.9,1.))-.115-.018*sin(atan(s.x,s.z)*3.+s.y*34.),vec4(.90,.06,.22,.5),.01);wear(leaf(r,vec3(0,.10,.05),1.0,vec3(.05,.10,.02)),GREEN,.01);}}
+
+vec3 loc(vec3 p){p.y-=body.x;p.y+=.12;p.xy=turn(p.xy,body.y);p.y-=.12;float q=1.+kick*.12+body.z+.010*sin(time*1.9);p.y=(p.y+.84)*q-.84;p.xz/=sqrt(q);p.xz=turn(p.xz,pose.x);p.yz=turn(p.yz,pose.y);return p;}
+float map(vec3 p){p=loc(p);D=skin(p);vec4 s=C;
+  put(cap(p,vec3(-.52,-.16,.02),HL,.085,.098),vec4(s.rgb*.97,SKIN),.07);put(cap(p,vec3(.52,-.16,.02),HR,.085,.098),vec4(s.rgb*.97,SKIN),.07);
+  vec4 shoe=fitN==1&&fit>.5?(who==0?HOT:vec4(1.,.95,.90,.5)):fitN==4&&who==0&&fit>.5||fitN>4&&who==1&&fit>.5?INK:vec4(s.rgb*.90,.6);
+  put(ell(p-vec3(-.23,-.75+feet.x,.10),vec3(.17,.115,.22)),shoe,.03);put(ell(p-vec3(.23,-.75+feet.y,.10),vec3(.17,.115,.22)),shoe,.03);
+  if(who==0){bool bare=fitN<0||fitN==0||fitN==1||fitN==3||fitN==4||fitN==6||fit<.3;if(bare){float w=.06*sin(time*1.6);put(cap(p,vec3(.03,.52,0),vec3(.05+w,.70,0),.034,.028),GREEN,.03);put(leaf(p,vec3(.05+w,.68,0),1.0+w,vec3(.10,.19,.045)),GREEN,.03);put(leaf(p,vec3(.05+w,.68,0),-.95+w,vec3(.08,.15,.04)),GREEN,.03);}}
+  else if(fitN<0||fitN==0||fitN==3||fit<.3)put(melt(cap(p,vec3(0,.44,.02),vec3(.03,.62,.03),.06,.045),cap(p,vec3(.03,.62,.03),vec3(.14,.66,.05),.045,.025),.04),vec4(.30,.70,.60,.6),.05);
+  if(fitN>=0&&fit>.03){vec3 A=vec3(0,.05,0),q=(p-A)/fit+A;if(who==0)dressPip(q);else dressBo(q);}
+  return D*.92;}
+
+float line2(vec2 p,vec2 a,vec2 b,float r){vec2 q=p-a,l=b-a;return length(q-l*clamp(dot(q,l)/dot(l,l),0.,1.))-r;}
+float arc(vec2 p,float R,float reach,float r){p.x=abs(p.x);vec2 e=vec2(sin(reach),cos(reach));return(e.y*p.x>e.x*p.y?length(p-e*R):abs(length(p)-R))-r;}
+vec4 face(vec2 q,float soft){
+  float beat=mod(time,4.7),ag=mod(time+2.1,11.3),bl=max(exp(-pow((beat-4.3)*13.,2.)),exp(-pow((ag-3.)*13.,2.)));
+  float joy=mA.x,anger=mA.y,sad=mA.z,sleep=mA.w,open=max(.07,1.-bl);
+  vec2 e=vec2(abs(q.x)-.235,q.y-.045),r=vec2(.072+.012*wow,.125*open*(1.+.16*wow));
+  float k=length(e/r),eye=(k-1.)*k/max(length(e/(r*r)),.001);
+  eye=mix(eye,max(eye,(e.y-.03-e.x*.62)*.85),anger);eye=mix(eye,max(eye,(e.y-.06+e.x*.5)*.89),sad);
+  float up=arc(e+vec2(0,.045),.085,1.15,.019),shut=arc(vec2(e.x,.045-e.y),.085,1.1,.017);
+  eye=mix(mix(eye,shut,sleep),up,max(joy,q.x>0.?wink:0.));
+  float brow=line2(e,vec2(-.095,.105),vec2(.085,.205),.022)+(1.-anger)*.08;brow=min(brow,line2(e,vec2(-.07,.225),vec2(.075,.175),.014)+(1.-sad)*.08);
+  float lash=who==0?min(line2(e,vec2(.062,.10*open),vec2(.105,.135*open+.01),.011),line2(e,vec2(.074,.06*open),vec2(.122,.078*open+.01),.011))+max(max(joy,sleep),q.x>0.?wink:0.)*.1:1.;
+  vec2 a=vec2(q.x,q.y+.085),b=vec2(q.x,q.y+.235);
+  float mo=arc(vec2(a.x,-a.y),.105,.92,.0145);mo=mix(mo,max(length(a+vec2(0,.045))-.105,a.y+.045),joy);mo=mix(mo,arc(b,.1,.95,.0145),max(sad,anger));mo=mix(mo,(length(vec2(q.x,q.y+.165)/vec2(.058,.072))-1.)*.06,wow);
+  float dark=1.-smoothstep(-soft,soft,min(min(eye,min(brow,lash)),mo)),ins=1.-smoothstep(-soft,soft,eye);
+  vec2 g=vec2(q.x-(q.x>0.?.235:-.235),q.y-.045);
+  float gl=(1.-smoothstep(.024-soft,.024+soft,length(g-vec2(-.022,.05*open-.035*anger))))+.7*(1.-smoothstep(.011-soft,.011+soft,length(g-vec2(.022,-.045*open))));
+  float t=fract(time*.28),dy=q.y+.10+t*.26,tear=length(vec2(q.x-.30,dy*(dy>0.?.62:1.)))-.040*smoothstep(0.,.15,t)*smoothstep(1.,.8,t);vec2 c=vec2(abs(q.x)-.42,q.y+.105);
+  return vec4(dark,gl*ins*(1.-joy)*(1.-sleep)*(1.-(q.x>0.?wink:0.))*smoothstep(.25,.6,open),exp(-dot(c,c)*70.),who==0?(1.-smoothstep(-soft,soft,tear))*sad:0.);}
+vec3 studio(vec3 r){vec3 c=mix(mix(top,bottom,.5)*.85,bottom,smoothstep(-.7,-.05,r.y));c=mix(c,top,smoothstep(0.,.75,r.y));float x=dot(r,normalize(vec3(.86,.1,.5)));return c+1.4*smoothstep(.20,.46,.62-abs(x+.36))*smoothstep(.34,.60,r.y)*(1.-smoothstep(.74,.95,r.y));}
+float shade(vec3 p,vec3 L){float t=.05,op=1.;for(int i=0;i<7;i++){float d=map(p+L*t);op=min(op,6.*d/t);t+=clamp(d,.05,.2);if(op<.02||t>1.)break;}return smoothstep(0.,1.,clamp(op,0.,1.));}
+vec3 hand(float s,float a,float f){return vec3(s*.52,-.16,.02)+.30*vec3(s*sin(a)*cos(f),-cos(a)*cos(f),sin(f)*1.35);}
+void main(){
+  HL=hand(-1.,arms.x,arms.y);HR=hand(1.,arms.z,arms.w);
+  vec2 uv=(gl_FragCoord.xy/res*2.-1.)*1.5;vec3 eye=vec3(0,0,5.4),ray=normalize(vec3(uv,-5.4));
+  float air=max(body.x,0.);vec2 g=(uv-vec2(0,-.97))/vec2(.80-.6*air,.11-.05*air);float sh=exp(-dot(g,g)*2.2)*(.26-.3*air);vec4 back=vec4(top*.30*sh,sh);
+  float halo=exp(-max(length(uv)-.65,0.)*2.6)*.42*smoothstep(1.5,.7,length(uv));back+=vec4(vec3(halo),halo)*(1.-sh);
+  float t=4.0,near=1e3,nt=t;bool hit=false;
+  if(length(uv)<1.5)for(int i=0;i<76;i++){float d=map(eye+ray*t);if(d/t<near){near=d/t;nt=t;}if(d<.0012){hit=true;nt=t;break;}t+=d*.86;if(t>6.8)break;}
+  float px=3./res.y,miss=hit?0.:near*5.4,al=hit?1.:clamp(1.-miss/(px*1.1),0.,1.);vec4 f=vec4(0);
+  if(al>0.){vec3 p=eye+ray*nt;map(p);vec4 m=C;vec2 e=vec2(1,-1)*.0018;
+    vec3 n=normalize(e.xyy*map(p+e.xyy)+e.yyx*map(p+e.yyx)+e.yxy*map(p+e.yxy)+e.xxx*map(p+e.xxx));
+    vec3 V=-ray,L=normalize(vec3(-.45,.85,.70));float fc=clamp(dot(n,V),hit?0.:.45,1.),lit=dot(n,L),ao=0.;
+    for(int i=1;i<4;i++){float h=.07*float(i);ao+=(h-map(p+n*h))/float(i);}ao=clamp(1.-ao*1.4,.45,1.);
+    vec3 sc=mix(mix(top,vec3(1),.55),vec3(.93,.80,.92),.35),c=m.rgb*mix(sc*.90,vec3(1.07,1.04,1.02),smoothstep(-.8,.85,lit))*mix(.76,1.,ao)*mix(.86,1.,shade(p+n*.03,L));
+    c+=m.rgb*vec3(1.,.6,.6)*.10*pow(1.-fc,2.);
+    if(m.a<.12)c+=vec3(1.,.95,.97)*pow(1.-fc,3.)*.22;else{vec3 s=studio(reflect(ray,n));c+=s*(.02+.34*pow(1.-fc,5.))*(.3+.7*m.a)+max(s-.95,0.)*.28*m.a;}
+    vec3 q=loc(p),h=who==0?vec3(0,-.11,.58):vec3(0,-.02,.60);float id=sin(time*.37)*sin(time*.23+1.);
+    if(q.z>.15&&m.a>.735&&m.a<.765){vec4 k=face((q.xy-h.xy-vec2(id*.05+body.w,.02*sin(time*.5)))/h.z,px*.8/h.z);
+      c=mix(c,who==0?vec3(1.,.22,.36):vec3(1.,.50,.52),k.z*.40);c=mix(c,who==0?vec3(.30,.05,.14):vec3(.05,.20,.20),k.x);c=mix(c,vec3(1.,.99,.98),clamp(k.y,0.,1.));c=mix(c,vec3(.72,.90,1.),k.w*.95);}
+    c+=(fract(sin(dot(gl_FragCoord.xy,vec2(12.9898,78.233)))*43758.5)-.5)/255.;f=vec4(clamp(c,0.,1.)*al,al);}
+  o=f+back*(1.-f.a);}
+</script>
+
+<script>{
+'use strict';
+const calm=matchMedia('(prefers-reduced-motion:reduce)').matches, $=(s,r=document)=>r.querySelector(s);
+const esc=s=>String(s).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt()+';');
+const rgb=h=>[1,3,5].map(i=>parseInt(h.slice(i,i+2),16)/255);
+
+/* ---- The cast ---- */
+const word=t=>`<div class="word" aria-label="${t}">${[...t].map((c,i)=>c===' '?'&nbsp;':`<i style="--i:${i}" aria-hidden="true">${c}</i>`).join('')}</div>`;
+// One pink family for her, one pastel family for him. r: how round everything is. fit: outfit. m/hm: her face, his face.
+const MOODS={
+ happy:{fit:0,name:'Happy',her:['#ffb5cb','#8a0f45','#d81b66'],him:['#bdeed6','#0f4a3c','#12876a'],r:27,m:{joy:1},hm:{joy:1},voice:'bright',fx:'petal',q:'Main character week.',his:'She’s in a good place today.',tip:'Join in. Plan something small together tonight.'},
+ energetic:{fit:1,name:'Buzzing',her:['#ff94bd','#7d0a40','#e0115f'],him:['#ffe08f','#57380a','#b36a00'],r:14,m:{},hm:{},voice:'up',fx:'bolt',q:'Too much spark for one body.',his:'She’s got energy for two.',tip:'Say yes to the walk, the plan or the big idea.'},
+ calm:{fit:2,name:'Mellow',her:['#f8cbdc','#743257','#a24a7c'],him:['#cdebbb','#2c4a1c','#4d7f2e'],r:27,m:{},hm:{},voice:'soft',fx:'steam',q:'Slow is a speed too.',his:'Slow and settled today.',tip:'Cook something warm and put her favourite show on.'},
+ sensitive:{fit:3,name:'Tender',her:['#eac3f0','#66286b','#94409b'],him:['#bfd9ff','#1c3a6b','#2f63b5'],r:27,m:{sad:1},hm:{sad:.35},voice:'soft',fx:'heart',q:'The world has its volume up.',his:'Everything lands a bit harder today.',tip:'Listen first. Don’t fix it unless she asks you to.'},
+ irritated:{fit:4,name:'Grumpy',her:['#f77f9c','#6d0522','#a8062f'],him:['#ffcb9e','#5c2c08','#b34e09'],r:7,m:{anger:1},hm:{wow:.8},voice:'prick',fx:'puff',q:'Hug with caution.',his:'Short fuse. It isn’t about you.',tip:'Do one chore without mentioning that you did it.'},
+ tired:{fit:5,name:'Tired',her:['#d6b2d0','#592450','#87407b'],him:['#cfcdf6','#322e66','#5a53ab'],r:27,m:{sleep:1},hm:{},voice:'low',fx:'z',q:'Blanket on. World off.',his:'Running on low battery.',tip:'Take over dinner and keep the evening quiet.'},
+ flirty:{fit:6,name:'Flirty',her:['#ff6d9e','#7d0033','#d1004f'],him:['#ffb5cb','#6d0a35','#c2185b'],r:27,m:{joy:.0},hm:{joy:1},voice:'bright',fx:'heart',q:'Somebody warn him.',his:'She said so herself.',tip:'Be charming, and let her set the pace.'}};
+const PICK=Object.keys(MOODS).slice(0,6);
+const HELLO={fit:-1,her:['#ffc4d5','#8a0f45','#b0004a'],him:['#c0efdf','#0f4a3c','#12876a'],r:27,m:{},hm:{},voice:'up',fx:'petal'};
+/* ---- How they move. Angles: 0 hangs down, 3 points up. ---- */
+const sin=Math.sin,ab=Math.abs,ease=u=>u*u*(3-2*u);
+const POSE=[
+ [t=>({a:[.5+.06*sin(t*2),.1,.5+.06*sin(t*2),.1]}),t=>({a:[2.35+.3*sin(t*6),.1,2.35+.3*sin(t*6+1),.1],hop:.12*ab(sin(t*3)),roll:.09*sin(t*3),f:[.04*Math.max(0,sin(t*3)),.04*Math.max(0,-sin(t*3))]}),
+  t=>{const j=.5+.5*sin(t*7);return{a:[.6+2*j,.1,.6+2*j,.1],hop:.16*ab(sin(t*3.5)),sq:.05*sin(t*7)}},t=>({a:[.5,.1,.62+.10*sin(t*.8),.75],roll:.05*sin(t*.9)}),
+  t=>({a:[.3,.85,.3,.85],roll:.07*sin(t*1.1),sq:.02*sin(t*2.2)}),t=>({a:[1.05+.03*sin(t*31),.35,1.05+.03*sin(t*29),.35],f:[0,.09*Math.max(0,sin(t*9))],roll:.012*sin(t*37)}),
+  t=>({a:[.2,.1,.2,.1],roll:.09*sin(t*.8),sq:.045*sin(t*1.5)}),t=>({a:[1.15,.0,2.2+.25*sin(t*5),.2],roll:.12*sin(t*2.2),hop:.03*ab(sin(t*2.2))})],
+ [t=>({a:[.5+.06*sin(t*2),.1,.5,.1]}),t=>({a:[.7+.2*sin(t*5),.1,1.25+.12*sin(t*5),.6],hop:.08*ab(sin(t*2.6)),roll:.07*sin(t*2.6)}),
+  t=>{const j=.5+.5*sin(t*4);return{a:[.8,.2,.9+1.5*j,.25],sq:-.04*j,hop:.02*j}},t=>({a:[.7,.5,1.35+.25*sin(t*3),.45],roll:.05*sin(t*1.5)}),
+  t=>({a:[.22,.85,.22,.85],roll:.09*sin(t*1.2)}),t=>({a:[.75+.04*sin(t*23),.95,.5,.3],sq:.07+.015*sin(t*27),look:.10*sin(t*1.9)}),
+  t=>({a:[.35,.2,1.95+.05*sin(t*1.6),.3],roll:.03*sin(t*1.6)}),t=>({a:[.9,.1,1.5+.15*sin(t*3),.5],roll:.10*sin(t*1.8),hop:.03*ab(sin(t*3.6))})]];
+// A tap plays the party trick of the outfit. u runs from 0 to 1.
+const TRICK=[
+ [(u,o)=>{o.spin=ease(u)*6.283;o.hop=.2*sin(u*3.14)},(u,o)=>{o.spin=ease(u)*12.566;o.hop=.24*sin(u*3.14);o.a=[2.9,.1,2.9,.1]},(u,o)=>{o.roll=-ease(u)*6.283;o.hop=.42*sin(u*3.14)},(u,o)=>{o.a=[.5,.1,1.5*sin(u*3.14)+.6,.8+.4*sin(u*3.14)];o.sq=.10*sin(u*3.14);o.pit=.25*sin(u*3.14)},
+  (u,o)=>{o.sq=.22*sin(u*9.4)*(1-u);o.a=[.3-.2*sin(u*3.14),1.1,.3-.2*sin(u*3.14),1.1];o.m={joy:sin(u*3.14)}},(u,o)=>{o.hop=u<.5?.38*sin(u*6.283):0;o.sq=u>.5?.28*(1-u)*2:0;o.a=[2.6,.1,2.6,.1];o.m={wow:u<.55?1:0}},
+  (u,o)=>{o.m={sleep:-1.2*sin(u*3.14),wow:1.1*sin(u*3.14)};o.hop=u<.25?.16*sin(u*12.566):0;o.a=u<.7?[1.9,.1,1.9,.1]:o.a},(u,o)=>{const k=Math.min(1,sin(u*3.14)*1.7);o.lift=k;o.wink=k;o.a=[1.15,0,.5+.6*k,1.0]}],
+ [(u,o)=>{o.spin=ease(u)*6.283},(u,o)=>{o.pit=.5*sin(u*3.14);o.a=[.7,.1,1.2+.5*sin(u*3.14),1.0];o.hop=.1*sin(u*3.14)},(u,o)=>{o.a=[2.9*sin(u*3.14),.1,2.9*sin(u*3.14),.1];o.sq=-.12*sin(u*3.14);o.m={joy:1}},(u,o)=>{o.spin=ease(u)*6.283;o.hop=.16*sin(u*3.14);o.a=[2.6,.1,2.6,.1]},
+  (u,o)=>{o.sq=.2*sin(u*9.4)*(1-u);o.a=[1.5,.7,1.5,.7]},(u,o)=>{o.sq=.38*sin(u*3.14);o.m={wow:1};o.a=[1.2,1.2,1.2,1.2]},(u,o)=>{o.pit=.55*sin(u*3.14);o.a=[.3,.9,2.1,.3]},(u,o)=>{o.spin=ease(u)*12.566;o.hop=.2*sin(u*3.14)}]];
+const SYM={cramps:['Cramps','A warm water bottle helps. Bring it before she asks.'],bloating:['Bloating','Skip the heavy dinner. Peppermint tea is a kind move.'],headache:['Headache','Lights low, sound down, a glass of water nearby.'],acne:['Skin','Say nothing about it. Really, nothing.'],backache:['Backache','Offer a slow back rub, and carry the heavy bags.'],flirty:['Flirty','She told you herself. Be charming, and let her set the pace.']};
+
+/* ---- Cycle maths ---- */
+const DAY=864e5,midnight=d=>{d=new Date(d);d.setHours(12,0,0,0);return d},today=()=>plus(midnight(Date.now()),S.shift),plus=(d,n)=>{d=new Date(d);d.setDate(d.getDate()+n);return d},
+ diff=(a,b)=>Math.round((a-b)/DAY),fmt=d=>d.toLocaleDateString('en-GB',{weekday:'short',day:'numeric',month:'short'});
+/* ---- One theme a day, told in two ways: [cheeky, hers, his]. Same texts and same choice as in the database. ---- */
+const MSG={
+ happy:[
+  [1, "Warning: you’re dangerously charming today. Use it wisely. Or don’t.", "She’s in a really good mood. Wear the nice shirt. You know the one."],
+  [0, "Main character energy. The rest of us are extras.", "She’s glowing today. Say it out loud, don’t just think it."],
+  [1, "Good hair, good mood, good luck to {him}.", "Condom check! Is the drawer full or full of hope? Good habit any day of the month."],
+  [0, "Today is a yes day. Pick something fun and drag {him} along.", "If she suggests a plan tonight, the answer is “I’ll get my coat”."],
+  [1, "You could flirt with a lamp today and it would light up.", "Flirt like it’s your first date. This time you already know her coffee order."],
+  [0, "Compliments are coming. Practise saying “I know”.", "One real compliment before noon. “You look nice” is a warm-up, not a compliment."],
+  [1, "Playlist on, lights low? Just an idea. A very good one.", "Clean sheets, good music, zero expectations. That’s the whole trick."]],
+ energetic:[
+  [0, "You’ve got energy for two. {him} is about to find out.", "She’s fully charged. Stretch first."],
+  [1, "All this energy has to go somewhere. We’re not naming places.", "She has energy to burn. Offer a walk, a dance or your best grin."],
+  [0, "You will reorganise something today. We just don’t know what yet.", "If the furniture moves, lift with your knees and say it looks better."],
+  [1, "Kitchen dance floor opens at eight. Dress code: optional.", "Dance with her in the kitchen. Bad moves score higher."],
+  [0, "Start the thing. Today you might even finish it.", "Her ideas come in bulk today. Say “tell me more”, then mean it."],
+  [1, "Confidence level: texting first and texting bold.", "Send her a flirty text. Full sentences. No thumbs up."],
+  [0, "Fresh start, fresh socks, slightly unreasonable plans.", "Today is for big plans. Save “but what about parking” for later."]],
+ calm:[
+  [0, "Soft clothes, slow evening, no apologies.", "Tonight’s dress code is blanket. Please arrive on time."],
+  [1, "Cuddles today. Terms and conditions decided by you.", "Cuddle first, no hidden agenda. She can smell an agenda."],
+  [0, "You’ve earned a boring evening. The luxurious kind.", "Cook something warm. Toast counts if you add effort."],
+  [1, "A back rub would suit you. Leave this open where {him} can see it.", "Back rub time. A real one, not the kind that ends after nine seconds."],
+  [0, "Say no to one thing today. Feel amazing.", "Quiet company is the plan. Phone face down, please."],
+  [1, "Slow kisses rate very highly on days like this.", "Kiss her like the kettle isn’t boiling."],
+  [0, "Snacks are self-care. We checked.", "Buy her favourite snack. Then the hard part: don’t eat it."]],
+ sensitive:[
+  [0, "If an advert makes you cry today, it was a very good advert.", "She might cry at an advert. Bring tissues, not jokes."],
+  [0, "You’re not too much. The world has its volume up.", "Listen like there’s a test later. There is."],
+  [1, "Today’s rating: big spoon wanted, small talk not.", "Big spoon duty tonight. Hands behave, arms work overtime."],
+  [0, "Be as kind to you as you are to other people’s dogs.", "Ask: “Do you want ideas or a hug?” It’s a hug."],
+  [0, "Permission to cancel something. Granted.", "Say one thing you love about her. “Your lasagne” is a start, but dig deeper."],
+  [1, "Romance today means someone else doing the dishes.", "Foreplay today is spelled D-I-S-H-E-S. No refunds if it stays at dishes."],
+  [0, "Text the friend who gets it.", "“You’re overthinking it” is cancelled today. Try “that sounds hard”."]],
+ irritated:[
+  [0, "Everyone is chewing too loudly. You’re right. They are.", "Chew quietly. Breathe quietly. Exist, but quietly."],
+  [0, "You’re not grumpy. Everybody else is just wrong.", "Today’s magic words: “You’re right.” Use freely."],
+  [1, "Today’s safe word is “chocolate”.", "Sexiest thing you can do today: empty the dishwasher and never mention it."],
+  [0, "Send the angry text to your notes app. Then have a biscuit.", "Do not say “calm down”. In the history of calm, it has never worked."],
+  [1, "You look hot when you’re furious. {him} knows not to say so.", "She’s hot when she’s angry. This is information, not something to say."],
+  [0, "Short fuse, excellent aim. Mind the innocent.", "Approach slowly. Offer snacks. Keep your hands where she can see them."],
+  [1, "Bed today is for diagonal sleeping. Alone, if necessary.", "Your side of the bed is now 20 centimetres. Be grateful."]],
+ tired:[
+  [0, "Lie down. If anyone asks, you’re charging.", "She’s on low battery. You’re the charger. Tea counts as electricity."],
+  [0, "Horizontal is a perfectly good position. For sleeping.", "Hot water bottle, blanket, remote. Deliver and retreat."],
+  [1, "The only thing getting undone tonight is your top button.", "Netflix and actual chill. Emphasis on actual."],
+  [0, "Today’s to-do list: no.", "Take one job off her list. Don’t ask which one. You know which one."],
+  [0, "Stretchy trousers are a lifestyle, and today you lead it.", "Dinner is on you. Ordering counts. Asking what she wants nine times doesn’t."],
+  [1, "In bed by nine. Not like that. Fine, maybe with socks.", "In bed by nine, to sleep. Warm her feet and become a legend."],
+  [0, "Your body is doing a lot. You may do very little.", "Chocolate. No speech, no occasion, just chocolate."]],
+ flirty:[
+  [1, "Message delivered. Act natural.", "{her} is feeling flirty. She said so herself. Put the phone down."],
+  [1, "{him} knows. Enjoy watching the attempt to be cool.", "{her} sent you a wink. Brush your teeth and be charming."],
+  [1, "Wink sent. You can change your mind any time.", "Flirty signal from {her}. Check the drawer, then check with her."],
+  [1, "Done. If {him} is home in ten minutes, that’s why.", "{her} says she’s feeling flirty. Your evening plans just changed."],
+  [1, "Signal sent. May the drawer be stocked.", "Good news from {her}. Condoms first, compliments second, phone never."]]};
+const S={her:null,log:null,code:null,partner:null,shift:0,cheeky:true};
+const message=side=>{const l=logged(),f=l?.sym.includes('flirty'),pool=(MSG[f?'flirty':mood()]||[]).filter(x=>f||S.cheeky||!x[0]);if(!pool.length)return'';const n=diff(today(),midnight(new Date(2000,0,1)));return pool[n%pool.length][side+1].replaceAll('{him}',S.partner||'your person').replaceAll('{her}',S.her.name)};
+// One recorded start is enough. Past the expected date it waits for her instead of starting a new cycle by itself.
+const starts=()=>S.her.starts,newest=()=>starts()[starts().length-1],dayNow=()=>diff(today(),newest())+1;
+const expected=(d,L,P)=>d<1||d>L+14?null:d<=Math.min(2,P)?'tired':d<=P?'sensitive':d<L-19?'energetic':d<=L-13?'happy':d<L-6?'calm':d<L-3?'sensitive':'irritated';
+const dayKey=()=>+today();
+const logged=()=>S.log&&diff(today(),S.log.on)===0?S.log:null;
+const mood=()=>logged()?.mood||expected(dayNow(),S.her.L,S.her.P);
+const short=d=>d.toLocaleDateString('en-GB',{day:'numeric',month:'short'}),due=()=>plus(newest(),S.her.L),
+ around=()=>{const a=plus(due(),-2),b=plus(due(),2);return(a.getMonth()===b.getMonth()?a.getDate():short(a))+'–'+short(b)};
+// Same rule as in the database: a date close to a known start corrects it, and the length is the average of her last six cycles.
+function record(d){const a=starts().filter(x=>Math.abs(diff(x,d))>=15).concat(d).sort((x,y)=>x-y);S.her.starts=a;const g=a.slice(1).map((x,i)=>diff(x,a[i])).filter(n=>n>=20&&n<=45).slice(-6);if(g.length)S.her.L=Math.round(g.reduce((x,y)=>x+y)/g.length);S.her.asked=null}
+
+/* ---- Sound: a few soft wooden and glassy notes, all from one scale. Nothing loops. ---- */
+let ac;const audio=()=>{try{ac??=new(window.AudioContext||webkitAudioContext)();if(ac.state==='suspended')ac.resume()}catch{}return ac};
+const SCALE=[0,2,4,7,9],hz=n=>261.63*2**((SCALE[((n%5)+5)%5]+12*Math.floor(n/5))/12);
+function tone(f,at=0,vol=.2,len=.5,kind='wood',to){const a=audio();if(!a)return;const t=a.currentTime+at+.005,g=a.createGain(),lp=a.createBiquadFilter();lp.type='lowpass';lp.frequency.value=kind==='wood'?1800:5200;
+ f*=1+(Math.random()-.5)*.006;const parts=kind==='wood'?[[1,1],[3.9,.18]]:[[1,1],[2.76,.22],[5.4,.07]];
+ for(const[r,v]of parts){const o=a.createOscillator(),e=a.createGain();o.frequency.setValueAtTime(f*r,t);if(to)o.frequency.exponentialRampToValueAtTime(to*r,t+len*.4);e.gain.setValueAtTime(0,t);e.gain.linearRampToValueAtTime(v,t+.006);e.gain.exponentialRampToValueAtTime(.0008,t+len/(r>1?2.2:1));o.connect(e).connect(g);o.start(t);o.stop(t+len+.05)}
+ g.gain.value=vol*.7;g.connect(lp).connect(a.destination)}
+const play={tap:n=>tone(hz(n??2)/1.5,0,.22,.13),note:n=>tone(hz(n),0,.13,.55,'glass'),
+ low:()=>{tone(150,0,.3,.5,'wood',118);tone(196,.12,.16,.6)},up:()=>{tone(300,0,.24,.22,'wood',520);tone(hz(7),.12,.10,.5,'glass')},
+ bright:()=>[5,7,9].forEach((n,i)=>tone(hz(n),i*.07,.13,.8,'glass')),soft:()=>{tone(hz(2),0,.16,.9,'glass');tone(hz(4)/2,.05,.18,.8)},
+ prick:()=>[0,.055,.11].forEach((t,i)=>tone(620+i*90,t,.18,.07)),
+ save:()=>[2,4,7].forEach((n,i)=>tone(hz(n),i*.09,.15,.8,'glass')),unlock:()=>[0,2,4,5,7,9].forEach((n,i)=>tone(hz(n),i*.075,.13,1,'glass')),
+ no:()=>{tone(210,0,.24,.16);tone(170,.13,.24,.24)},ding:()=>{tone(hz(9),0,.15,.9,'glass');tone(hz(7),.13,.13,1.1,'glass')}};
+
+/* ---- One phone ---- */
+const FS=$('#fs').textContent.trim(),VS='#version 300 es\nin vec2 p;void main(){gl_Position=vec4(p,0,1);}';
+class Phone{
+ constructor(who){this.who=who;this.view='welcome';this.tab='cycle';this.look=HELLO;this.kick=0;this.kv=0;this.yaw=0;this.pit=0;this.yv=0;this.pv=0;this.mm={joy:0,anger:0,sad:0,sleep:0,wow:0};this.col={top:rgb((who?HELLO.him:HELLO.her)[0]),bot:rgb('#fffafc')};this.scale=1;this.slow=0;
+  const el=this.el=document.createElement('section');el.className='phone';el.setAttribute('aria-label',who?'His phone':'Her phone');el.innerHTML='<div class="sky"></div><canvas class="me" aria-hidden="true"></canvas><div class="ui"></div><canvas class="fx" aria-hidden="true"></canvas><div class="banner" role="status"></div>';
+  $('#desk').append(el);this.sky=$('.sky',el);this.cv=$('canvas.me',el);this.fc=$('canvas.fx',el);this.fg=this.fc.getContext('2d');this.bits=[];this.fitN=-1;this.fit=1;this.trick=0;this.ambient=0;this.now={a:[.5,.1,.5,.1],hop:0,roll:0,sq:0,look:0,f:[0,0],lift:0,wink:0};this.ui=$('.ui',el);this.banner=$('.banner',el);this.gl();this.touch();
+  this.ui.addEventListener('click',e=>{const b=e.target.closest('[data-a]');if(b&&!b.disabled)this.act(b.dataset.a,b.dataset.v,b)});this.draw()}
+ gl(){const g=this.g=this.cv.getContext('webgl2',{premultipliedAlpha:true,antialias:false,preserveDrawingBuffer:false});if(!g)return;const pr=g.createProgram();for(const[t,s]of[[g.VERTEX_SHADER,VS],[g.FRAGMENT_SHADER,FS]]){const h=g.createShader(t);g.shaderSource(h,s);g.compileShader(h);if(!g.getShaderParameter(h,g.COMPILE_STATUS))console.error(g.getShaderInfoLog(h));g.attachShader(pr,h)}
+  g.linkProgram(pr);g.useProgram(pr);g.bindBuffer(g.ARRAY_BUFFER,g.createBuffer());g.bufferData(g.ARRAY_BUFFER,new Float32Array([-1,-1,3,-1,-1,3]),g.STATIC_DRAW);const l=g.getAttribLocation(pr,'p');g.enableVertexAttribArray(l);g.vertexAttribPointer(l,2,g.FLOAT,false,0,0);this.u={};for(const n of['res','time','kick','fit','fitN','who','pose','feet','arms','body','mA','wow','wink','lift','top','bottom'])this.u[n]=g.getUniformLocation(pr,n)}
+ touch(){const c=this.cv;let d=null;
+  // Anywhere else on the screen, a tap throws a little of the mood into the air. Every letter of the big word jumps on its own.
+  this.el.addEventListener('pointerdown',e=>{const b=this.el.getBoundingClientRect(),x=e.clientX-b.left,y=e.clientY-b.top,l=e.target.closest('.word i');if(l){l.classList.remove('pop');void l.offsetWidth;l.classList.add('pop');play.note(3+[...l.parentNode.children].indexOf(l));this.burst(x,y,5)}else if(e.target===this.el||e.target===this.sky||e.target===this.ui)this.burst(x,y,8),play.tap(4);else if(e.target.closest('.pill.main,.tabs button,.chip'))this.burst(x,y,4)});c.addEventListener('pointerdown',e=>{d={x:e.clientX,y:e.clientY,m:0};c.setPointerCapture(e.pointerId);this.kv-=2.2});
+  c.addEventListener('pointermove',e=>{if(!d)return;const dx=e.clientX-d.x,dy=e.clientY-d.y;d.m+=Math.abs(dx)+Math.abs(dy);d.x=e.clientX;d.y=e.clientY;this.yaw=Math.max(-.9,Math.min(.9,this.yaw-dx*.007));this.pit=Math.max(-.5,Math.min(.5,this.pit-dy*.005));this.held=1});
+  const up=()=>{if(d&&d.m<8)this.perform();d=null;this.held=0};c.addEventListener('pointerup',up);c.addEventListener('pointercancel',up)}
+ wear(look,quiet){const f=look.fit;if(look!==this.look){if(f!==this.fitN)this.next=f;this.kv+=3;this.look=look;if(!quiet)play[look.voice]()}
+  const[top,ink,acc]=this.who?look.him:look.her,s=this.el.style;this.top=top;s.setProperty('--ink',ink);s.setProperty('--acc',acc);s.setProperty('--on','#fff');s.setProperty('--glass',`color-mix(in srgb,${acc} 11%,#fff)`);s.setProperty('--r',look.r+'px');
+  this.el.classList.remove(...[...this.el.classList].filter(c=>c.startsWith('m-')));this.el.classList.add('m-'+(Object.keys(MOODS).find(k=>MOODS[k]===look)||'hello'))}
+ perform(){if(this.trick)return;this.trick=1;const i=this.fitN+1,b=this.cv,x=b.offsetLeft,y=b.offsetTop+b.offsetHeight*.45;play[this.look.voice]();
+  if(this.who?i===2:i===1||i===2)setTimeout(()=>play.up(),260);if(!this.who&&i===5)setTimeout(()=>{play.low();this.quake()},560);if(i===7)setTimeout(()=>play.soft(),350);
+  setTimeout(()=>this.burst(x,y,i===5?14:18,b.offsetWidth*.25),i===5?540:220)}
+ quake(){const c=this.el.classList;c.remove('quake');void this.el.offsetWidth;c.add('quake')}
+ bit(o){if(this.bits.length<90)this.bits.push({r:Math.random()*6.28,vr:(Math.random()-.5)*4,age:0,life:1.4,s:9,...o})}
+ burst(x,y,n,far=0){if(calm)return;const k=this.look.fx;for(let i=0;i<n;i++){const a=i/n*6.283+Math.random(),v=90+Math.random()*150;this.bit({k,x:x+Math.cos(a)*far,y:y+Math.sin(a)*far*.8,vx:Math.cos(a)*v,vy:Math.sin(a)*v-70,g:k==='heart'||k==='steam'||k==='puff'||k==='z'?-40:240,s:6+Math.random()*8,life:.9+Math.random()*.7})}}
+ // Once in a while something of the mood drifts by.
+ drift(dt){if(calm||this.view==='lock')return;this.ambient-=dt;if(this.ambient>0)return;const k=this.look.fx,w=this.el.clientWidth,b=this.cv,bx=b.offsetLeft,by=b.offsetTop,bs=b.offsetWidth;this.ambient=k==='bolt'?.45:k==='z'?1.3:k==='steam'?.7:k==='puff'?.9:1;
+  if(k==='petal')this.bit({k,x:Math.random()*w,y:-10,vx:14,vy:38,g:0,sway:1,life:9,s:7+Math.random()*5});
+  else if(k==='bolt'){const a=Math.random()*6.28;this.bit({k,x:bx+Math.cos(a)*bs*.36,y:by+bs*.5+Math.sin(a)*bs*.36,vx:Math.cos(a)*50,vy:Math.sin(a)*50,g:0,life:.6,s:9})}
+  else if(k==='steam')this.bit({k,x:bx+bs*(this.who?.27:.26),y:by+bs*.46,vx:4,vy:-24,g:0,sway:1,life:2,s:7});
+  else if(k==='heart')this.bit({k,x:bx+(Math.random()-.5)*bs*.8,y:by+bs*.7,vx:0,vy:-46,g:0,sway:1,life:2.6,s:6+Math.random()*7});
+  else if(k==='puff')for(const d of[-1,1])this.bit({k,x:bx+d*bs*.13,y:by+bs*.24,vx:d*46,vy:-34,g:0,life:.8,s:7});
+  else this.bit({k,x:bx+bs*.18,y:by+bs*.25,vx:16,vy:-26,g:0,life:2.8,s:15})}
+ paint(dt){const c=this.fc,g=this.fg,w=this.el.clientWidth,h=this.el.clientHeight,q=Math.min(2,devicePixelRatio);if(c.width!==Math.round(w*q)||c.height!==Math.round(h*q)){c.width=Math.round(w*q);c.height=Math.round(h*q)}
+  if(!this.bits.length&&!this.dirty)return;g.setTransform(q,0,0,q,0,0);g.clearRect(0,0,w,h);this.dirty=this.bits.length;const acc=(this.who?this.look.him:this.look.her)[2];
+  this.bits=this.bits.filter(b=>{b.age+=dt;if(b.age>b.life||b.y>h+20)return false;b.vy+=b.g*dt;b.x+=(b.vx+(b.sway?sin(b.age*2+b.r)*18:0))*dt;b.y+=b.vy*dt;b.r+=b.vr*dt*(b.k==='z'||b.k==='heart'||b.k==='bolt'?.12:1);const u=b.age/b.life,z=b.s*(b.k==='steam'||b.k==='puff'?.6+u*1.6:Math.min(1,u*8));
+   g.save();g.translate(b.x,b.y);g.rotate(b.k==='heart'||b.k==='z'?sin(b.r)*.35:b.r);g.globalAlpha=(1-u*u)*(b.k==='steam'||b.k==='puff'?.75:.95);g.fillStyle=b.c||(b.k==='petal'?['#ff8fb3','#fff','#ffb38a','#d99bf0'][Math.floor(b.s*7)%4]:b.k==='steam'||b.k==='puff'?'#fff':acc);g.beginPath();
+   if(b.k==='petal')g.ellipse(0,0,z,z*.55,0,0,7);else if(b.k==='steam'||b.k==='puff')g.arc(0,0,z,0,7);else if(b.k==='heart'){g.moveTo(0,z*.9);g.bezierCurveTo(-z*1.5,-z*.1,-z*.7,-z*1.1,0,-z*.4);g.bezierCurveTo(z*.7,-z*1.1,z*1.5,-z*.1,0,z*.9)}else if(b.k==='bolt'){for(const[x,y]of[[.2,-1],[-.6,.15],[-.05,.15],[-.2,1],[.6,-.2],[.05,-.2]])g.lineTo(x*z,y*z)}else if(b.k==='bar')g.rect(-z*.6,-z*.3,z*1.2,z*.6);else{g.font=`800 ${z*1.5}px Nunito,sans-serif`;g.fillText('z',0,0)}
+   g.fill();g.restore();return true})}
+ place(top,size,left='50%'){Object.assign(this.cv.style,{top:top+'px',width:size+'px',height:size+'px',left})}
+ frame(t,dt){const g=this.g;if(!g||this.el.offsetParent===null&&!this.el.offsetWidth)return;const k=1-Math.exp(-dt*(calm?60:7)),lk=this.look;
+  this.kv+=(-160*this.kick-9*this.kv)*dt;this.kick+=this.kv*dt;
+  // Changing clothes: the old outfit shrinks away, the new one pops on.
+  if(this.next!==undefined){this.fit-=dt*7;if(this.fit<=.05||this.fitN<0||calm){this.fitN=this.next;this.next=undefined;this.fit=calm?1:.05;this.fv=9;this.trick=0;this.burst(this.cv.offsetLeft,this.cv.offsetTop+this.cv.offsetHeight*.45,10,this.cv.offsetWidth*.2)}}else{this.fv=(this.fv||0)+(-220*(this.fit-1)-15*(this.fv||0))*dt;this.fit=Math.max(.05,this.fit+this.fv*dt)}
+  if(!this.held){this.yv+=(-60*this.yaw-7*this.yv)*dt;this.yaw+=this.yv*dt;this.pv+=(-60*this.pit-7*this.pv)*dt;this.pit+=this.pv*dt}
+  const o={hop:0,roll:0,sq:0,look:0,lift:0,wink:0,spin:0,pit:0,f:[0,0],...POSE[this.who][this.fitN+1](calm?0:t)};
+  if(this.trick){this.trick-=dt/(this.fitN===6?1.7:1.05);if(this.trick<=0||calm)this.trick=0;else TRICK[this.who][this.fitN+1](1-this.trick,o)}
+  const w=this.now,kk=1-Math.exp(-dt*16);w.a=w.a.map((v,i)=>v+(o.a[i]-v)*kk);for(const n of['hop','sq','look','lift','wink'])w[n]+=(o[n]-w[n])*kk;w.f=w.f.map((v,i)=>v+(o.f[i]-v)*kk);w.roll=this.trick?o.roll:w.roll+(((o.roll-w.roll+9.4248)%6.2832+6.2832)%6.2832-3.1416)*kk;
+  const face=this.who?lk.hm:lk.m;for(const m in this.mm){const goal=Math.max(0,Math.min(1.1,(face[m]||0)*(o.m&&m!=='sleep'?Math.max(0,1-(o.m.joy||0)-(o.m.wow||0)):1)+(o.m?.[m]||0)));this.mm[m]+=(goal-this.mm[m])*(o.m?kk:k)}
+  const mix=(a,h)=>rgb(h).forEach((v,i)=>a[i]+=(v-a[i])*k);mix(this.col.top,this.top);this.drift(dt);this.paint(dt);
+  const css=a=>`rgb(${a.map(v=>Math.round(v*255))})`,bg=`linear-gradient(${css(this.col.top)},${css(this.col.bot)} 66%)`;if(bg!==this.bg)this.sky.style.background=this.bg=bg;
+  const n=Math.round(this.cv.offsetWidth*Math.min(2,devicePixelRatio)*this.scale);if(n<2)return;if(this.cv.width!==n)this.cv.width=this.cv.height=n;
+  // Older phones get a slightly softer picture instead of a slow one.
+  if(dt>.026){if(++this.slow>25&&this.scale>.45){this.scale*=.85;this.slow=0}}else this.slow=Math.max(0,this.slow-1);
+  const u=this.u,m=this.mm;g.viewport(0,0,n,n);g.uniform2f(u.res,n,n);g.uniform1f(u.time,calm?1:t);g.uniform1f(u.kick,Math.max(-.6,Math.min(1,this.kick*2)));g.uniform1f(u.fit,Math.max(.05,this.fit));g.uniform1i(u.fitN,this.fitN);g.uniform1i(u.who,this.who);g.uniform2f(u.pose,this.yaw+o.spin,this.pit+o.pit);g.uniform2f(u.feet,...w.f);g.uniform4f(u.arms,...w.a);g.uniform4f(u.body,w.hop,w.roll,w.sq,w.look);g.uniform4f(u.mA,m.joy,m.anger,m.sad,m.sleep);g.uniform1f(u.wow,m.wow);g.uniform1f(u.wink,w.wink);g.uniform1f(u.lift,w.lift);g.uniform3f(u.top,...this.col.top);g.uniform3f(u.bottom,...this.col.bot);g.drawArrays(g.TRIANGLES,0,3)}
+ go(v){this.view=v;this.banner.classList.remove('in');this.draw()}
+ stage(){const g=$('.gap',this.ui),w=this.el.clientWidth,y=g.offsetTop,h=g.offsetHeight,s=Math.max(170,Math.min(w+70,h*1.30+20,520));this.place(y+h/2-s/2-s*.02,s)}
+
+ draw(){const v=this.view,h=this.html=x=>{this.ui.innerHTML=x},gap='<div class="gap"></div>',back='<div class="top"><button class="quiet" data-a="back">Back</button></div>';
+  if(v==='welcome'){this.wear(HELLO,1);h(`<div class="top"><span>yules</span><button class="quiet" data-a="skip">Skip set-up</button></div>${gap}<div class="fade"><h1>One of you feels it.<br>Both of you know.</h1><p class="lead">Meet Pip. She dresses for how you feel.</p><div class="stackb"><button class="pill main" data-a="signup">I track my cycle</button><button class="pill" data-a="join">I have a secret code</button></div></div>`);this.stage()}
+  if(v==='signup'){h(`${back}${gap}<div class="fade"><h1>Hello, you</h1><form><label>Your name<input id="n${this.who}" value="Ana" maxlength="40" autocomplete="off"></label><label>Email<input id="e${this.who}" type="email" value="ana@example.com" autocomplete="off"></label><label>Password<input id="w${this.who}" type="password" value="sample-only" autocomplete="off"></label></form><p class="facts" style="margin:4px 0 12px">Sample account. Nothing you type here is sent.</p><button class="pill main" data-a="account">Create my account</button></div>`);this.stage()}
+  if(v==='setup'){const d=this.d??={start:plus(today(),-8)};const st=(k,l,x)=>`<div class="step">${l}<span><button data-a="less" data-v="${k}" aria-label="Less">−</button>${x}<button data-a="more" data-v="${k}" aria-label="More">+</button></span></div>`;
+   h(`${back}${gap}<div class="fade"><h1>When did your last period start?</h1><p class="lead">That’s all yules needs. It starts with a 28-day cycle and learns yours as you go.</p>${st('start','Started',fmt(d.start))}<button class="pill main" style="margin-top:8px" data-a="plant">Plant it</button></div>`);this.stage()}
+  if(v==='join'){h(`${back}${gap}<div class="fade"><h1>Got her code?</h1><p class="lead">She makes it on her phone. It works once.</p><label>Your name<input id="hn${this.who}" value="Tom" maxlength="40" autocomplete="off"></label><input class="code" id="hc${this.who}" aria-label="Secret code" placeholder="ABCDE-12345" maxlength="14" autocomplete="off" autocapitalize="characters" spellcheck="false"><p class="err" role="alert"></p><div class="stackb">${S.code?'<button class="pill" data-a="paste">Paste her code</button>':''}<button class="pill main" data-a="open">Let me in</button></div></div>`);this.stage();
+   $('.code',this.ui).addEventListener('input',e=>{const r=e.target.value.toUpperCase().replace(/[^A-Z0-9]/g,'').slice(0,10);e.target.value=r.length>5?r.slice(0,5)+'-'+r.slice(5):r;play.note(r.length)})}
+  if(v==='her')this.her();if(v==='feel')this.feel();if(v==='him')this.him();if(v==='lock')this.lock();
+  this.el.classList.toggle('lock',v==='lock')}
+
+ tabs(){return`<nav class="tabs">${[['cycle','Today'],['dates','Dates'],['partner','Partner']].map(([k,n])=>`<button data-a="tab" data-v="${k}" aria-pressed="${k===this.tab}">${n}</button>`).join('')}</nav>`}
+ her(){const gap='<div class="gap"></div>',top=x=>`<div class="top"><span>${esc(x)}</span><button class="quiet" data-a="out">Sign out</button></div>`;
+  if(this.tab==='cycle'){const{L,P}=S.her;this.day??=Math.min(L,dayNow());
+   this.html(`${top(S.her.name)}${gap}<div class="center"><button class="now" data-a="now"></button><div class="word" style="margin:4px 0 6px"></div><p class="quip"></p><p class="facts"></p><svg class="curve" role="slider" tabindex="0" aria-label="Day of the cycle" aria-valuemin="1" aria-valuemax="${L}"></svg></div><button class="pill wrong" style="margin-top:6px" data-a="wrong"></button>${this.tabs()}`);
+   const c=$('.curve',this.ui),set=e=>{const r=c.getBoundingClientRect();this.pick(1+Math.round((e.clientX-r.left-8)/(r.width-16)*(L-1)))};let on=0;
+   c.addEventListener('pointerdown',e=>{on=1;c.setPointerCapture(e.pointerId);set(e)});c.addEventListener('pointermove',e=>on&&set(e));c.addEventListener('pointerup',()=>on=0);c.addEventListener('pointercancel',()=>on=0);
+   c.addEventListener('keydown',e=>{const s={ArrowRight:1,ArrowLeft:-1}[e.key];if(s){e.preventDefault();this.pick(this.day+s)}});this.cyc();this.stage();if(dayNow()>=L-1&&(!S.her.asked||diff(today(),S.her.asked)))this.ask()}
+  if(this.tab==='dates'){this.wear(HELLO,1);const d=this.rec??=today(),n=starts().length;
+   this.html(`${top('Dates')}${gap}<div class="fade"><h1>Next one: ${around()}</h1><p class="lead">${n>1?`Your cycle is about ${S.her.L} days, learned from ${n} periods.`:`Based on one date and a ${S.her.L}-day cycle. It gets better each time you record one.`}</p><div class="chips" style="justify-content:flex-start">${starts().slice(-3).map(x=>`<span class="chip">${short(x)}</span>`).join('')}</div><div class="step">Started<span><button data-a="rec" data-v="-1" aria-label="A day earlier">−</button>${diff(today(),d)?fmt(d):'Today'}<button data-a="rec" data-v="1" aria-label="A day later">+</button></span></div><button class="pill main" data-a="record">Record this period</button><p class="facts" style="margin-top:10px;font-size:13px">An estimate. Please don’t use it as contraception.</p></div>${this.tabs()}`);this.stage()}
+  if(this.tab==='partner'){this.wear(HELLO,1);const p=S.partner,sw=`<button class="step" style="width:100%;padding-right:18px" role="switch" aria-checked="${S.cheeky}" data-a="cheeky">Cheeky messages<i class="sw"></i></button>`;
+   this.html(`${top('Partner')}${gap}<div class="center fade">${p?`<h1>${esc(p)} is watching over you</h1><p class="lead">He sees your mood for today, symptoms you add and how to help. Your dates and countdown stay with you.</p>${sw}<button class="pill" data-a="remove">Remove ${esc(p)}</button>`:S.code?`<p class="lead" style="margin:0 0 4px">Only share this with your person</p><div class="secret">${S.code}</div><p class="facts" style="margin:6px 0 16px">Works once, for 24 hours</p><div class="stackb"><button class="pill main" data-a="copy">Copy code</button><button class="pill" data-a="code">Make a new one</button></div>`:`<h1>Let someone in</h1><p class="lead">Make a secret code and send it to him. He can look, never touch.</p><button class="pill main" data-a="code">Make a secret code</button>`}</div>${this.tabs()}`);this.stage()}}
+ ask(){const late=diff(today(),due()),s=document.createElement('div');s.className='sheet fade';s.setAttribute('role','dialog');s.setAttribute('aria-label','Has your period started?');
+  s.innerHTML=`<h1>Has it started?</h1><p class="lead">${late>0?`It was due ${late===1?'yesterday':late+' days ago'}. A few days either way is normal.`:late===0?'yules expected it today.':`yules expects it around ${around()}.`}</p><div class="stackb"><button class="pill main" data-a="yes">Yes, today</button><button class="pill" data-a="other">Yes, another day</button><button class="quiet" data-a="notyet">Not yet</button></div>`;this.ui.append(s);play.ding()}
+ feel(){const l=logged(),f=this.f??={mood:mood()||'calm',sym:l?[...l.sym]:[]},m=MOODS[f.sym.includes('flirty')?'flirty':f.mood];this.wear(m);
+  this.html(`<div class="top"><button class="quiet" data-a="home">Back</button></div><div class="gap"></div><div class="center"><p class="facts">How do you really feel?</p>${word(m.name)}<div class="trio">${PICK.map(k=>[k,MOODS[k]]).map(([k,x])=>`<button class="chip" data-a="mood" data-v="${k}" aria-pressed="${k===f.mood}">${x.name}</button>`).join('')}</div><p class="facts" style="margin-top:14px">Anything else?</p><div class="chips" style="margin-top:6px">${Object.entries(SYM).map(([k,x])=>`<button class="chip" data-a="sym" data-v="${k}" aria-pressed="${f.sym.includes(k)}">${x[0]}</button>`).join('')}</div></div><button class="pill main" data-a="save">${S.partner?'Save and tell '+esc(S.partner):'Save for today'}</button>${l?'<button class="quiet" data-a="forecast">Use the forecast again</button>':''}`);this.stage()}
+ pick(n){const L=S.her.L;n=Math.max(1,Math.min(L,n));if(n===this.day)return;this.day=n;play.note(Math.round(this.energy(n)*9));this.cyc()}
+ energy(d){const L=S.her.L,x=(d-1)/(L-1),b=(c,w)=>Math.exp(-(((x-c)/w)**2)),o=(L-15)/(L-1);return .08+.86*b(o,.2)+.38*b(o+.26,.13)}
+ cyc(){const{L,P}=S.her,n=this.day,real=dayNow(),now=Math.min(L,real),is=n===now,u=this.ui,l=is&&logged(),md=l?(l.sym.includes('flirty')?'flirty':l.mood):is?mood():expected(n,L,P),m=MOODS[md],ink=(m||HELLO).her[1],acc=(m||HELLO).her[2],date=plus(today(),n-now),late=diff(today(),due()),left=-late;
+  this.wear(m||HELLO,1);
+  const b=$('.now',u);b.textContent=is?`Today  ·  Day ${real}`:`${fmt(date)}  ·  Day ${n}  ·  Back`;b.setAttribute('aria-label',is?`Today, day ${real}`:'Back to today');b.classList.toggle('off',!is);
+  const wd=m?m.name:'Not sure';if(this.wd!==wd||!$('.word i',u)){this.wd=wd;$('.word',u).outerHTML=word(wd)}$('.quip',u).textContent=!m?'Record your last period to go on.':l?'You said so.':m.q;
+  $('.facts',u).textContent=!is?'Expected mood for this day':late>0?`${late} ${late===1?'day':'days'} late  ·  Expected ${around()}`:left===0?'Period expected today':`${left} ${left===1?'day':'days'} to go  ·  Period around ${around()}`;
+  const w=$('.wrong',u);w.style.visibility=is?'visible':'hidden';w.textContent=l?'Change how I feel':'Not how you feel?';
+  const c=$('.curve',u),W=c.clientWidth||340,H=c.clientHeight||88,X=d=>8+(d-1)/(L-1)*(W-16),Z={energetic:d=>sin(d*7)*3.5,irritated:d=>((d*2.2)%1-.5)*9,calm:d=>sin(d*1.1)*2,flirty:d=>sin(d*2.4)*3}[md]||(()=>0),Y=d=>H-14-this.energy(d)*(H-30)+Z(d);let p='';for(let d=1;d<=L;d+=.25)p+=(p?'L':'M')+X(d).toFixed(1)+' '+Y(d).toFixed(1);
+  c.setAttribute('aria-valuenow',n);c.setAttribute('aria-valuetext',`Day ${n}, ${m?m.name:'not sure'}`);c.innerHTML=`<path d="${p}" fill="none" stroke="${acc}" stroke-opacity=".28" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/><path d="M${X(1)} ${H-3}H${X(P)}" stroke="${acc}" stroke-width="5" stroke-linecap="round"/><circle cx="${X(now)}" cy="${Y(now)}" r="5" fill="${acc}"/><g transform="translate(${X(n)} ${Y(n)})"><circle r="15" fill="#fff"/><path d="M0 8.500C-14-1-7-10.500 0-4.500C7-10.500 14-1 0 8.500" fill="${acc}"/></g>`}
+ him(){const g=logged(),k=mood(),sy=g?g.sym:[],fl=sy.includes('flirty'),m=k?MOODS[fl?'flirty':k]:HELLO,n=esc(S.her.name);this.wear(m,1);
+  const tips=k?[...sy.filter(x=>x!=='flirty').map(x=>SYM[x][1]),m.tip]:['Ask her how her day was. Then listen to the whole answer.'];this.ti=(this.ti||0)%tips.length;const done=S.done===dayKey();
+  this.html(`<div class="top"><span>${k?`${n} is ${g?'':'probably '}${m.name.toLowerCase()}`:`Nothing from ${n} yet`}</span><button class="quiet" data-a="lock">Lock screen</button></div><button class="bubble" data-a="poke" style="margin-top:8px">${esc(message(1)||'All quiet. Stay charming.')}</button><div class="gap"></div><div class="mission"><h2><span>Today’s mission</span><span>${sy.map(x=>SYM[x][0]).join(', ')}</span></h2><p>${tips[this.ti]}</p><button class="hold${done?' done':''}" data-a="held"><span>${done?'Mission done. Legend.':'Hold when it’s done'}</span></button><div class="two">${tips.length>1?'<button class="quiet" data-a="tip">Another one</button>':''}<button class="quiet" data-a="leave">Leave ${n}</button></div></div>`);this.stage();
+  const b=$('.hold',this.ui);let q=0,on=0,n0=0;const stop=()=>{on=0;if(q<1)b.style.setProperty('--h',q=0)},step=()=>{if(!on||!b.isConnected)return;q+=.022;b.style.setProperty('--h',q);const x=Math.floor(q*8);if(x>n0){n0=x;play.note(x);this.kv+=1.5}if(q>=1){on=0;this.finish()}else requestAnimationFrame(step)};
+  const go=()=>{if(S.done===dayKey()||on)return;on=1;q=0;n0=0;step()};b.addEventListener('pointerdown',go);for(const e of['pointerup','pointerleave','pointercancel'])b.addEventListener(e,stop);b.addEventListener('keydown',e=>(e.key===' '||e.key==='Enter')&&!e.repeat&&go());b.addEventListener('keyup',stop);b.addEventListener('contextmenu',e=>e.preventDefault())}
+ finish(){S.done=dayKey();play.unlock();this.him();this.trick=0;this.perform();const w=this.el.clientWidth;if(!calm)for(let i=0;i<46;i++)this.bit({k:'bar',x:w/2+(Math.random()-.5)*w*.7,y:this.el.clientHeight*.72,vx:(Math.random()-.5)*260,vy:-330-Math.random()*300,g:560,life:2.2,s:8+Math.random()*5,vr:(Math.random()-.5)*16,c:['#ff7fa6','#ffd15c','#7fd8bd','#c49bff','#fff'][i%5]})}
+ lock(){const g=logged(),k=mood(),l=k&&{mood:k,sym:g?g.sym:[]},m=l?MOODS[g&&g.sym.includes('flirty')?'flirty':k]:HELLO,n=esc(S.her.name),d=new Date(Date.now()+S.shift*DAY);this.wear(m,1);
+  this.html(`<div style="height:34px"></div><p class="center" style="font-weight:700;font-size:19px">${d.toLocaleDateString('en-GB',{weekday:'long',day:'numeric',month:'long'})}</p><div class="clock">${d.toLocaleTimeString('en-GB',{hour:'2-digit',minute:'2-digit'})}</div><div class="widget"><span>${n}</span><b>${l?m.name:'No word yet'}</b><span>${l&&l.sym.length?l.sym.map(s=>SYM[s][0]).join(', '):'yules'}</span></div>${l?`<div class="note"><b>yules</b>${esc(message(1))}</div>`:''}<div class="gap"></div><button class="pill" data-a="unlock">Open yules</button>`);
+  const w=$('.widget',this.ui);this.place(w.offsetTop-6,166,w.offsetLeft+78+'px')}
+ tell(title,text){this.banner.innerHTML=`<b>${esc(title)}</b>${esc(text)}`;this.banner.classList.add('in');clearTimeout(this.bt);this.bt=setTimeout(()=>this.banner.classList.remove('in'),6500)}
+
+ // Tells the other phone, but only if what he sees has really changed.
+ news(){const o=phones[1],g=logged(),k=mood(),key=k+(g?'h'+g.sym:'');if(!S.partner||!['him','lock'].includes(o.view)||key===o.key)return;o.key=key;o.ti=0;const m=MOODS[k];setTimeout(()=>{if(!['him','lock'].includes(o.view))return;o.draw();o.kv+=6;if(m){play.ding();o.perform()}if(shown!==1)$('#bar [data-p="1"]').classList.add('dot')},650)}
+ act(a,v,b){const u=this.ui,other=phones[1-this.who];
+  if(a==='signup'||a==='join'){play.tap(3);this.go(a)}
+  else if(a==='back'){play.tap(0);this.go(this.view==='setup'?'signup':'welcome')}
+  else if(a==='account'){this.nm=$('input',u).value.trim()||'Ana';play.up();this.go('setup')}
+  else if(a==='less'||a==='more'){const d=this.d,s=a==='more'?1:-1;if(v==='start'){const n=plus(d.start,s);if(n<=today()&&diff(today(),n)<45)d.start=n}play.tap(s>0?4:1);this.draw()}
+  else if(a==='plant'){S.her={name:this.nm,starts:[this.d.start],L:28,P:5};this.day=null;this.tab='cycle';play.unlock();this.go('her')}
+  else if(a==='skip'){S.her??={name:'Ana',starts:[plus(today(),-8)],L:28,P:5};
+   if(this.who===0){this.go('her');play.up()}else{S.partner='Tom';S.code=null;play.unlock();this.key=mood()+(logged()?'h'+logged().sym:'');this.go('him');if(other.view==='her'){other.f=null;other.draw()}}}
+  else if(a==='tab'){this.tab=v;this.rec=null;if(v==='cycle')this.day=null;play.tap(['cycle','dates','partner'].indexOf(v)*2);this.draw()}
+  else if(a==='now'){this.day=Math.min(S.her.L,dayNow());play.tap(3);this.cyc()}
+  else if(a==='cheeky'){S.cheeky=!S.cheeky;play.tap(S.cheeky?5:1);b.setAttribute('aria-checked',S.cheeky)}
+  else if(a==='wrong'){this.f=null;play.tap(3);this.go('feel')}
+  else if(a==='home'||a==='forecast'){if(a==='forecast'){S.log=null;this.news()}this.day=null;play.tap(0);this.go('her')}
+  else if(a==='yes'||a==='record'){record(a==='yes'?today():this.rec);this.rec=null;this.day=null;this.tab='cycle';this.go('her');this.kv+=8;play.save();this.tell('Recorded',`Next one around ${around()}.`);this.news()}
+  else if(a==='other'){S.her.asked=today();this.tab='dates';this.rec=plus(today(),-1);play.tap(3);this.draw()}
+  else if(a==='notyet'){S.her.asked=today();$('.sheet',u).remove();play.tap(1)}
+  else if(a==='rec'){const n=plus(this.rec,+v);if(n<=today()&&diff(today(),n)<400)this.rec=n;play.tap(+v>0?4:1);this.draw()}
+  else if(a==='mood'){this.f.mood=v;this.f.sym=this.f.sym.filter(x=>x!=='flirty');this.draw()}
+  else if(a==='sym'){const s=this.f.sym,i=s.indexOf(v);i<0?s.push(v):s.splice(i,1);play.tap(i<0?4:1);b.setAttribute('aria-pressed',i<0);if(v==='flirty'){if(i<0)this.f.mood='happy';this.draw()}}
+  else if(a==='save'){S.log={on:today(),mood:this.f.mood,sym:[...this.f.sym]};this.day=null;this.go('her');this.kv+=8;play.save();this.tell('yules',message(0));this.news()}
+  else if(a==='code'){const c='ABCDEFGHJKLMNPQRSTUVWXYZ23456789',r=[...crypto.getRandomValues(new Uint8Array(10))].map(x=>c[x%32]).join('');S.code=r.slice(0,5)+'-'+r.slice(5);play.unlock();this.kv+=7;this.draw();if(other.view==='join')other.draw()}
+  else if(a==='copy'){navigator.clipboard?.writeText(S.code).catch(()=>{});b.textContent='Copied';play.tap(5)}
+  else if(a==='remove'){S.partner=null;play.no();this.draw();if(['him','lock'].includes(other.view)){other.go('welcome');other.tell('You’re no longer connected','Ask her for a new code to come back.')}}
+  else if(a==='paste'){$('.code',u).value=S.code;[...Array(6)].forEach((_,i)=>setTimeout(()=>play.note(i+2),i*45))}
+  else if(a==='open'){const c=$('.code',u).value,e=$('.err',u);if(S.code&&S.her&&c===S.code){S.partner=$('input',u).value.trim()||'Tom';S.code=null;play.unlock();this.kv+=9;this.key=mood()+(logged()?'h'+logged().sym:'');this.go('him');if(other.view==='her'){other.draw();other.tell(`${S.partner} is in`,'He can look, never touch.')}}
+   else{play.no();this.yv=9;e.textContent=c.length<11?'That code looks too short.':'That code doesn’t open anything. Ask her for a new one.'}}
+  else if(a==='poke'){this.perform()}
+  else if(a==='tip'){this.ti++;play.tap(3);this.him()}
+  else if(a==='lock'){play.tap(1);this.go('lock')}else if(a==='unlock'){play.tap(4);this.go('him')}
+  else if(a==='leave'){S.partner=null;play.tap(0);this.go('welcome');if(other.view==='her')other.draw()}
+  else if(a==='out'){play.tap(0);this.go('welcome')}}
+}
+// Every morning both phones get their half of the same message.
+const morning=()=>{const[a,b]=phones,on=S.partner&&['him','lock'].includes(b.view);if(on){b.key=mood();b.ti=0;b.draw()}if(!mood())return;setTimeout(()=>{play.ding();if(a.view==='her'&&!$('.sheet',a.ui))a.tell('yules',message(0));if(on){if(shown!==1)$('#bar [data-p="1"]').classList.add('dot')}},500)};
+const texts=on=>{const d=$('#list');d.hidden=!on;if(on)d.innerHTML=`<header><h1>All messages</h1><button class="quiet" id="shut">Close</button></header>`+Object.entries(MSG).map(([k,l])=>`<h2>${k==='flirty'?'Flirty (only when she taps it)':MOODS[k].name}</h2>`+l.map(([c,h,t])=>`<div class="pair"><p><b>Her${c?', cheeky':''}</b>${esc(h.replaceAll('{him}','Tom'))}</p><p><b>Him${c?', cheeky':''}</b>${esc(t.replaceAll('{her}','Ana'))}</p></div>`).join('')).join('')};
+$('#list').addEventListener('click',e=>e.target.id==='shut'&&texts(0));
+let shown=0;const phones=[new Phone(0)];phones.push(new Phone(1));window.yules={phones,S};
+const wide=matchMedia('(min-width:900px)'),show=n=>{shown=n;phones.forEach((p,i)=>p.el.hidden=i!==n);for(const b of document.querySelectorAll('#bar [data-p]')){const on=+b.dataset.p===n;b.setAttribute('aria-pressed',on);if(on)b.classList.remove('dot')}phones[n].draw()};
+$('#bar').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;if(b.id==='texts')return texts(1);if(b.dataset.p){play.tap(+b.dataset.p*2+2);return show(+b.dataset.p)}
+ if(!S.her)phones[0].act('skip');const n=diff(due(),today());S.shift+=b.id==='jump'&&n>0?n:1;const p=phones[0];p.day=p.f=p.rec=null;p.tab='cycle';if(p.view==='feel'||p.view==='her')p.go('her');morning()});show(0);
+addEventListener('resize',()=>{if(!/INPUT/.test(document.activeElement?.tagName))phones.forEach(p=>p.el.offsetWidth&&p.draw())});wide.addEventListener('change',()=>phones.forEach(p=>p.draw()));if(wide.matches)phones[1].draw();
+let last=0;const loop=ms=>{const t=ms/1000,dt=Math.min(.04,t-last||.016);last=t;if(!window.yules.stop)phones.forEach((p,i)=>(wide.matches||i===shown)&&p.frame(t,dt));requestAnimationFrame(loop)};requestAnimationFrame(loop);
+}</script>
+</body></html>

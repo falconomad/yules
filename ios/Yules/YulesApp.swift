@@ -1,0 +1,87 @@
+import SwiftUI
+import WebKit
+
+@main
+struct YulesApp: App {
+    @UIApplicationDelegateAdaptor(Postman.self) private var postman
+    @Environment(\.scenePhase) private var phase
+    @StateObject private var door = Door()
+
+    init() { Vault.wipeAfterReinstall() }
+
+    var body: some Scene {
+        WindowGroup {
+            Screen()
+                .ignoresSafeArea()
+                .background(Color(red: 1, green: 0.77, blue: 0.84))
+                .overlay { if door.isShut { DoorView(door: door) } }
+                .preferredColorScheme(.light)
+        }
+        .onChange(of: phase) { _, now in
+            if now == .background { Courier.askForBackgroundTime() }
+            door.changed(to: now)
+        }
+        .backgroundTask(.appRefresh(Courier.taskName)) {
+            Courier.askForBackgroundTime()
+            await Courier.refresh(tellsHim: true)
+        }
+    }
+}
+
+/// The page with Pip and Bo fills the screen. It is part of the app and is never loaded from the internet.
+struct Screen: UIViewRepresentable {
+    func makeCoordinator() -> Bridge { Bridge() }
+
+    func makeUIView(context: Context) -> WKWebView {
+        let setup = WKWebViewConfiguration()
+        setup.setURLSchemeHandler(PageFiles(), forURLScheme: PageFiles.scheme)
+        setup.userContentController.addScriptMessageHandler(context.coordinator, contentWorld: .page, name: "yules")
+        setup.websiteDataStore = .nonPersistent()      // everything worth keeping is in the keychain or the app's own files
+
+        let web = WKWebView(frame: .zero, configuration: setup)
+        web.navigationDelegate = context.coordinator
+        web.isOpaque = false
+        web.backgroundColor = .clear
+        web.scrollView.backgroundColor = .clear
+        web.scrollView.isScrollEnabled = false
+        web.scrollView.bounces = false
+        web.scrollView.contentInsetAdjustmentBehavior = .never
+        web.allowsLinkPreview = false
+        #if DEBUG
+        web.isInspectable = true
+        #endif
+        context.coordinator.web = web
+        web.load(URLRequest(url: PageFiles.start))
+        return web
+    }
+
+    func updateUIView(_ web: WKWebView, context: Context) {}
+}
+
+/// Hands the files in the "web" folder to the page.
+final class PageFiles: NSObject, WKURLSchemeHandler {
+    static let scheme = "yules"
+    static let start = URL(string: "yules://app/index.html")!
+
+    private let types = ["html": "text/html", "css": "text/css", "js": "text/javascript", "woff2": "font/woff2", "webp": "image/webp"]
+
+    func webView(_ webView: WKWebView, start task: WKURLSchemeTask) {
+        guard let url = task.request.url,
+              let file = Bundle.main.url(forResource: url.lastPathComponent, withExtension: nil, subdirectory: "web"),
+              let data = try? Data(contentsOf: file),
+              let answer = HTTPURLResponse(url: url, statusCode: 200, httpVersion: "HTTP/1.1", headerFields: [
+                  "Content-Type": types[file.pathExtension] ?? "application/octet-stream",
+                  "Content-Length": String(data.count),
+                  "Access-Control-Allow-Origin": "*",
+              ])
+        else {
+            task.didFailWithError(URLError(.fileDoesNotExist))
+            return
+        }
+        task.didReceive(answer)
+        task.didReceive(data)
+        task.didFinish()
+    }
+
+    func webView(_ webView: WKWebView, stop task: WKURLSchemeTask) {}
+}

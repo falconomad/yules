@@ -13,5 +13,5 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "CoupleCycle"
+rootProject.name = "yules"
 include(":app")
