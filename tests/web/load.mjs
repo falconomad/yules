@@ -20,7 +20,7 @@ export function load(answer, kept = {}, clock = Date) {
     },
   });
   world.window = world;
-  for (const name of ['api.js', 'outbox.js', 'legal.js', 'engine.js', 'tracker.js']) vm.runInContext(read(name), world, { filename: name });
+  for (const name of ['api.js', 'outbox.js', 'core.js', 'legal.js', 'engine.js', 'tracker.js']) vm.runInContext(read(name), world, { filename: name });
   const [logic, app] = read('screens.js').split('/* ---- The app ---- */');
   if (!app) throw new Error('screens.js has lost its mark "The app"');
   vm.runInContext(logic, world, { filename: 'screens.js' });
