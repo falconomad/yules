@@ -2,6 +2,10 @@
 .kotlin
 build/
 local.properties
+google-services.json
+*service-account*.json
+*firebase-adminsdk*.json
+*.p8
 *.log
 .idea/
 *.iml

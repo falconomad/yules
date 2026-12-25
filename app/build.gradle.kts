@@ -1,7 +1,11 @@
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.android)
+    alias(libs.plugins.google.services) apply false
 }
+
+// Instant messages need the file google-services.json from Firebase. Without it the app builds and works, and looks for news by itself.
+if (file("google-services.json").exists()) apply(plugin = "com.google.gms.google-services")
 
 android {
     namespace = "com.yules.app"
@@ -23,4 +27,8 @@ android {
     }
     kotlinOptions { jvmTarget = "17" }
     buildFeatures { buildConfig = true }
+}
+
+dependencies {
+    implementation(libs.firebase.messaging)
 }
