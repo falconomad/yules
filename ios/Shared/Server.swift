@@ -38,7 +38,8 @@ enum Server {
         #else
         let kind = "apns"           // TestFlight and App Store
         #endif
-        let line = [token, kind, push, String(plan.hidden)].joined(separator: "|").hashValueForever
+        // The last part makes every iPhone say once more what it wants, since the server now hides the words by default.
+        let line = [token, kind, push, String(plan.hidden), "private"].joined(separator: "|").hashValueForever
         guard Store.read("pushed") != line, await call("partner_device", ["p_token": token, "p_kind": kind, "p_push": push, "p_hidden": plan.hidden]) != nil else { return }
         Store.write("pushed", line)
     }

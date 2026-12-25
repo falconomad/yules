@@ -67,7 +67,7 @@ struct Provider: TimelineProvider {
         let isLive = !ProcessInfo.processInfo.isLowPowerModeEnabled
         guard let plan else { return Entry(date: date, clock: clock, isLive: isLive) }
         let day = plan.on(date)
-        return Entry(date: date, isHis: plan.isHis, name: plan.name, mood: day?.mood, text: plan.hidden ? nil : day?.text, clock: clock, isLive: isLive)
+        return Entry(date: date, isHis: plan.isHis, name: plan.name, mood: day?.mood, text: plan.isBare ? nil : day?.text, clock: clock, isLive: isLive)
     }
 }
 

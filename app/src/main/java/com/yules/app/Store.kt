@@ -33,7 +33,10 @@ class Plan(val json: JSONObject) {
 
     val isHis = json.optString("role") == "him"
     val name: String = json.optString("name")
+    /** Keeps the words out of notifications. On until the person wants them there. */
     val hidden = json.optBoolean("hidden")
+    /** Keeps the words out of widgets too. Only if the person asked for it. Plans from before this existed don't have it. */
+    val bare = json.optBoolean("bare", hidden)
     val sign: String = json.optString("sign")
     /** `sign` is "mood,from her,symptoms". True once she has said it herself. */
     val isFromHer get() = sign.split(",").getOrNull(1) == "true"
