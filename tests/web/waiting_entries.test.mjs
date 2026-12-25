@@ -60,3 +60,11 @@ test('too many tries at signing in still says so', async () => {
   const page = load(() => [429, { error_code: 'over_request_rate_limit' }]);
   assert.match(await page.run(`api.signIn('a@b.de', 'x').catch(e => e.message)`), /Too many tries/);
 });
+test('two rounds at the same time send every entry once and lose none', async () => {
+  const page = start(async () => { await new Promise(r => setTimeout(r, 5)); return [201]; });
+  const first = send(page);
+  page.run(`S.outbox.push({ ...${entry}, day: '2026-12-24' }, { ...${entry}, day: '2026-12-23' })`);
+  assert.deepEqual(await Promise.all([first, send(page)]), ['sent', 'sent']);
+  assert.deepEqual(page.calls.map(c => c[2].day), ['2026-12-25', '2026-12-24', '2026-12-23']);
+  assert.equal(page.run('S.outbox.length'), 0);
+});

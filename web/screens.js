@@ -1,7 +1,7 @@
 'use strict';
 // What is on screen, and what every button does.
 
-const S = { her: null, him: null, days: {}, partner: null, code: null, cheeky: true, week: [], done: null, quiet: false, lock: false, units: null, theme: 'mood', his: { on: true, at: '09:00' }, outbox: [] };
+const S = { her: null, him: null, days: {}, partner: null, code: null, cheeky: true, week: [], done: null, quiet: null, lock: false, units: null, theme: 'mood', his: { on: true, at: '09:00' }, outbox: [] };
 
 /* ---- Days ---- */
 const iso = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
@@ -12,7 +12,9 @@ const logged = () => S.days[iso(today())]?.mood ? S.days[iso(today())] : null;
 const mood = () => logged()?.mood || (expecting() ? null : expected(dayNow(), S.her.L, S.her.P));
 const message = () => S.week.find(d => d.day === iso(today()))?.text || '';
 
-/* ---- What the phone needs to know for its notifications and widgets ---- */
+/* ---- What the phone needs to know for its notifications and widgets ----
+   `hidden` keeps the words out of notifications, unless the person wants them there. `bare` keeps them out of widgets too, but only if asked. */
+const discreet = () => ({ hidden: S.quiet !== false, bare: S.quiet === true });
 function plan() {
   if (S.her) {
     const r = reminders(), extra = [], add = (d, text, at = '10:00') => { if (d >= today()) extra.push({ day: iso(d), ...clock(at), text }); };
@@ -27,9 +29,9 @@ function plan() {
       if (r.pms.on) add(plus(d, -7), 'Tender days may be ahead. Stock up on snacks and patience.');
       if (r.fertile.on) add(plus(newest(), S.her.L - 20), 'Your estimated fertile days start around now.');
     }
-    return { role: 'her', name: S.her.name, ...clock(r.morning.at), morning: r.morning.on, hidden: !!S.quiet, sign: '', days: S.week.map(d => { const e = S.days[d.day], n = diff(day(d.day), newest()) + 1; return { day: d.day, text: d.text, mood: e?.sym?.includes('flirty') ? 'flirty' : e?.mood || (expecting() ? null : expected(n, S.her.L, S.her.P)) }; }), extra, daily: r.pill.on ? [{ id: 'pill', ...clock(r.pill.at), text: 'Time for your pill.' }] : [] };
+    return { role: 'her', name: S.her.name, ...clock(r.morning.at), morning: r.morning.on, ...discreet(), sign: '', days: S.week.map(d => { const e = S.days[d.day], n = diff(day(d.day), newest()) + 1; return { day: d.day, text: d.text, mood: e?.sym?.includes('flirty') ? 'flirty' : e?.mood || (expecting() ? null : expected(n, S.her.L, S.her.P)) }; }), extra, daily: r.pill.on ? [{ id: 'pill', ...clock(r.pill.at), text: 'Time for your pill.' }] : [] };
   }
-  if (S.him) return { role: 'him', name: S.him.name, ...clock(S.his.at), morning: S.his.on, hidden: !!S.quiet, sign: S.him.sign, days: S.week.map(d => ({ day: d.day, text: d.text, mood: d.day === iso(today()) ? S.him.look : null })), extra: [], daily: [] };
+  if (S.him) return { role: 'him', name: S.him.name, ...clock(S.his.at), morning: S.his.on, ...discreet(), sign: S.him.sign, days: S.week.map(d => ({ day: d.day, text: d.text, mood: d.day === iso(today()) ? S.him.look : null })), extra: [], daily: [] };
   return null;
 }
 const publish = () => native('plan', plan()).catch(() => {});
@@ -52,19 +54,26 @@ function apply(c) {
 }
 const deliver = c => c.do === 'log' ? isEmpty(c.entry) ? api.hers('day_logs?day=eq.' + c.day, { method: 'DELETE' }) : api.hers('day_logs', { method: 'POST', body: row(c.day, c.entry), prefer: 'resolution=merge-duplicates,return=minimal' })
   : c.do === 'period' ? api.hers('rpc/record_period', { method: 'POST', body: { p_start: c.start, p_end: c.end || null } }) : api.hers('rpc/remove_period', { method: 'POST', body: { p_start: c.start } });
+let emptying = null;
+/** Sends what is waiting, oldest first. Only one round at a time, or two of them would each take an entry off the list. */
 async function empty() {
-  S.outbox = S.outbox.filter(c => c.who === api.session?.id);
-  while (S.outbox.length) {
-    try { await deliver(S.outbox[0]); } catch (e) {
-      if (e.kind !== 'server') throw e;
-      S.outbox.shift();                      // the server will never take it: don't block everything behind it
-      await save('outbox', S.outbox);
-      throw e;
+  if (emptying) return emptying;
+  if (api.session) S.outbox = S.outbox.filter(c => c.who === api.session.id);
+  if (S.outbox.length) return emptying = sendAll();
+}
+async function sendAll() {
+  const done = c => { S.outbox = S.outbox.filter(x => x !== c); return save('outbox', S.outbox); };
+  try {
+    while (S.outbox.length) {
+      const c = S.outbox[0];
+      try { await deliver(c); } catch (e) {
+        if (e.kind === 'server') await done(c);  // the server will never take it: don't block everything behind it
+        throw e;
+      }
+      if (c.do === 'log' && c.day === iso(today()) && c.entry.mood) S.news = true;
+      await done(c);
     }
-    const sent = S.outbox.shift();
-    if (sent.do === 'log' && sent.day === iso(today()) && sent.entry.mood) S.news = true;
-    await save('outbox', S.outbox);
-  }
+  } finally { emptying = null; }
 }
 /** If she has said something new today, his phone hears it now. */
 async function tellHim() {
@@ -99,8 +108,9 @@ async function fetchHer() {
   return true;
 }
 function takeHim(v) {
-  const flirty = v.symptoms.includes('flirty');
-  S.him = { name: v.name, mood: v.mood, look: flirty ? 'flirty' : v.mood, baby: v.expecting, fromHer: v.from_her, sym: v.symptoms, sign: [v.mood, v.from_her, v.symptoms].join() };
+  // Only what she said herself. An older answer may still hold an estimate, and that is not for him.
+  const flirty = v.symptoms.includes('flirty'), mood = v.from_her ? v.mood : null;
+  S.him = { name: v.name, mood, look: flirty ? 'flirty' : mood, baby: v.expecting, sym: v.symptoms, sign: [mood, v.from_her, v.symptoms].join() };
   S.week = v.week;
 }
 /** False: she has removed him. */
@@ -222,7 +232,7 @@ class App extends Tracker {
   pair() {
     this.wear(HELLO);
     const p = S.partner && esc(S.partner), sw = `<div class="card">${this.toggle('cheeky', 'Cheeky messages', S.cheeky)}</div>`;
-    this.html(`${this.head('Partner')}<div class="gap"></div><div class="body center">${p ? `<h1>${p} is watching over you</h1><p class="lead">He sees your mood for today, what you add under Body and how to help. Everything else stays with you.</p>${sw}<button class="pill" data-a="remove">Remove ${p}</button>`
+    this.html(`${this.head('Partner')}<div class="gap"></div><div class="body center">${p ? `<h1>${p} is watching over you</h1><p class="lead">He sees the mood you choose for today, what you add under Body, and one idea for the day. If you say nothing, he gets an idea that fits any day. Your dates and estimates stay with you, and so does a pregnancy until you share it.</p>${sw}<button class="pill" data-a="remove">Remove ${p}</button>`
       : S.code ? `<p class="lead" style="margin:0 0 4px">Only share this with your person</p><div class="secret">${S.code}</div><p class="facts" style="margin:6px 0 16px">Works once, for 24 hours</p><div class="stackb"><button class="pill main" data-a="share">Send code</button><button class="pill" data-a="code">Make a new one</button></div>`
       : `<h1>Let someone in</h1><p class="lead">Make a secret code and send it to him. He can look, never touch.</p><button class="pill main" data-a="code">Make a secret code</button>`}</div>${this.tabs()}`);
     this.stage();
@@ -250,11 +260,11 @@ class App extends Tracker {
   him() {
     const h = S.him, m = MOODS[h.look] || HELLO, n = esc(h.name), sy = h.sym;
     this.wear(m);
-    const tips = h.baby && !h.fromHer ? ['Ask what would make today easier. Then do exactly that.'] : h.mood ? [...sy.filter(x => x !== 'flirty').map(x => SYM[x][1]), m.tip] : ['Ask her how her day was. Then listen to the whole answer.'];
+    const tips = [...sy.filter(x => x !== 'flirty').map(x => SYM[x][1]), h.look ? m.tip : h.baby ? 'Ask what would make today easier. Then do exactly that.' : 'Ask her how her day was. Then listen to the whole answer.'];
     this.ti = (this.ti || 0) % tips.length;
     // Every mission counts by itself. A new mood brings a new one.
     const tip = this.mission = tips[this.ti], done = isDone(tip);
-    this.html(`${this.head(h.mood ? `${h.name} is ${h.fromHer ? '' : 'probably '}${m.name.toLowerCase()}` : h.baby ? `${h.name} is expecting` : h.name)}<button class="bubble" data-a="poke" style="margin-top:8px">${esc(message() || 'All quiet. Stay charming.')}</button><div class="gap"></div><div class="body" style="padding-bottom:26px"><div class="mission"><h2><span>Today’s mission</span><span>${sy.map(x => SYM[x][0]).join(', ')}</span></h2><p>${tip}</p><button class="hold${done ? ' done' : ''}"><span>${done ? 'Mission done. Legend.' : 'Hold when it’s done'}</span></button>${tips.length > 1 || done ? `<div class="two">${done ? '<button class="quiet" data-a="undone">Not done yet</button>' : ''}${tips.length > 1 ? '<button class="quiet" data-a="tip">Another one</button>' : ''}</div>` : ''}</div></div>`);
+    this.html(`${this.head(h.mood ? `${h.name} is ${m.name.toLowerCase()}` : h.baby ? `${h.name} is expecting` : h.name)}<button class="bubble" data-a="poke" style="margin-top:8px">${esc(message() || 'All quiet. Stay charming.')}</button><div class="gap"></div><div class="body" style="padding-bottom:26px"><div class="mission"><h2><span>Today’s mission</span><span>${sy.map(x => SYM[x][0]).join(', ')}</span></h2><p>${tip}</p><button class="hold${done ? ' done' : ''}"><span>${done ? 'Mission done. Legend.' : 'Hold when it’s done'}</span></button>${tips.length > 1 || done ? `<div class="two">${done ? '<button class="quiet" data-a="undone">Not done yet</button>' : ''}${tips.length > 1 ? '<button class="quiet" data-a="tip">Another one</button>' : ''}</div>` : ''}</div></div>`);
     this.stage();
     const b = $('.hold', this.ui);
     let since = 0, note = 0;
@@ -305,13 +315,13 @@ class App extends Tracker {
     publish();
     try { await fetchHer(); S.told = await tellHim(); return true; } catch (e) {
       if (e.kind !== 'offline') throw e;
-      this.tell('Saved on this phone', 'It syncs as soon as you’re online.');
+      this.tell('Saved on this phone', 'Yules sends it as soon as it can.');
       return false;
     }
   }
   /** What really happened, in plain words. */
   saved(synced) {
-    if (!synced) return ['Saved on this phone', 'It syncs as soon as you’re online.'];
+    if (!synced) return ['Saved on this phone', 'Yules sends it as soon as it can.'];
     const t = S.told, him = S.partner;
     S.told = null;
     return ['Saved', !t || t === 'nothing' ? 'Pip has it.' : t === 'sent' || t === 'busy' ? `${him} is being told right now.` : t === 'known' ? `${him} already knows.` : `${him} sees it when his phone next looks for news.`];
@@ -471,7 +481,7 @@ class App extends Tracker {
       case 'undone': S.done.tips = S.done.tips.filter(t => t !== this.mission); save('done', S.done); return this.him();
       case 'tip': this.ti++; return this.him();
       case 'shut': $('.dim', u)?.remove(); $('.sheet', u)?.remove(); return;
-      case 'quiet': S.quiet = !S.quiet; save('quiet', S.quiet); b.setAttribute('aria-checked', S.quiet); return void publish();
+      case 'quiet': S.quiet = S.quiet === false; save('quiet', S.quiet); b.setAttribute('aria-checked', S.quiet); return void publish();
       case 'leave':
         return this.run(b, async () => { await api.his('partner_leave', { p_token: S.token }); await forget(); this.be(0); this.go('welcome'); });
       case 'delete':
@@ -507,9 +517,9 @@ requestAnimationFrame(function loop(ms) {
   if (!window.still && (!app.restful || saved > .03)) { app.frame(t, Math.min(.05, saved), real); saved = 0; }
   requestAnimationFrame(loop);
 });
-/** Called when the app comes back to the front, and every 20 seconds while he is looking or she is waiting for him. */
+/** Called when the app comes back to the front, and every 20 seconds while he is looking, she is waiting for him, or something is waiting to be sent. */
 const awake = () => { if (document.hidden) return; if (app.shownDay && app.shownDay !== iso(today())) { app.day = null; if (app.view === 'her') app.draw(); } app.refresh(); };
 document.addEventListener('visibilitychange', awake);
-setInterval(() => { if (!document.hidden && (S.token || S.code)) awake(); }, 20000);
+setInterval(() => { if (!document.hidden && (S.token || S.code || S.outbox.length)) awake(); }, 20000);
 app.go('waiting');
 app.start().catch(e => { console.error(e); app.go('welcome'); });

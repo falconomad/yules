@@ -73,7 +73,7 @@ class MoodWidget : AppWidgetProvider() {
             views.setViewVisibility(R.id.name, if (isHis) View.VISIBLE else View.GONE)
             if (isWide) {
                 views.setViewPadding(R.id.words, px(left + side + 6), 0, px(14f), 0)
-                views.setTextViewText(R.id.text, if (plan?.hidden == true) "" else day?.text ?: "")
+                views.setTextViewText(R.id.text, if (plan?.bare == true) "" else day?.text ?: "")
                 views.setTextColor(R.id.text, look.ink)
             }
             views.setOnClickPendingIntent(R.id.root, PendingIntent.getActivity(context, 0, Intent(context, Page::class.java), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE))
