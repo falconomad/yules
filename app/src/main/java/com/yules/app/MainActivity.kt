@@ -255,6 +255,11 @@ open class MainActivity : Activity() {
             when (what) {
                 "load" -> return Store.read(this@MainActivity, value.toString()) ?: "null"
                 "save" -> (value as? JSONObject)?.let { Store.write(this@MainActivity, it.getString("key"), if (it.isNull("data")) null else rawValue(json)) }
+                "queue" -> {
+                    val box = (value as? JSONObject)?.let { Sync.outbox(this@MainActivity).queue(it) } ?: return "null"
+                    if (Sync.outbox(this@MainActivity).isWaiting()) Sync.later(this@MainActivity)
+                    return box.toString()
+                }
                 "plan" -> {
                     val old = if (isWarm) Store.plan(this@MainActivity) else null
                     Store.write(this@MainActivity, "plan", if (value is JSONObject) json else null)
@@ -294,6 +299,17 @@ open class MainActivity : Activity() {
                 "insets" -> return JSONObject().put("top", top).put("bottom", bottom).toString()
             }
             return "null"
+        }
+
+        /** For slow things. The page gets the answer through its function `answer`, unless it is gone by then. */
+        @JavascriptInterface
+        fun start(what: String, json: String, id: Int) {
+            val page = web
+            thread {
+                val outbox = Sync.outbox(this@MainActivity)
+                val result = runCatching { if (what == "sync") outbox.sync() else outbox.token(JSONTokener(json).nextValue() as? String) }.getOrElse { JSONObject().put("state", "offline").put("box", outbox.box()) }
+                runOnUiThread { if (web === page) page?.evaluateJavascript("answer($id,$result)", null) }
+            }
         }
 
         /** The text of "data" exactly as the page sent it, whatever kind of value it is. */

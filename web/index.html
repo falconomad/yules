@@ -157,5 +157,5 @@ void main(){
     c+=(fract(sin(dot(gl_FragCoord.xy,vec2(12.9898,78.233)))*43758.5)-.5)/255.;f=vec4(clamp(c,0.,1.)*al,al);}
   o=f+back*(1.-f.a);if(!(o.a>=0.&&o.a<=1.01))o=vec4(0);o=clamp(o,0.,1.);}
 </script>
-<script src="api.js"></script><script src="engine.js"></script><script src="tracker.js"></script><script src="screens.js"></script>
+<script src="api.js"></script><script src="outbox.js"></script><script src="engine.js"></script><script src="tracker.js"></script><script src="screens.js"></script>
 </body></html>

@@ -32,5 +32,8 @@ for f in tests/db/*.test.sql; do
   if out=$({ echo 'begin;'; cat tests/db/helpers.sql "$f"; echo 'rollback;'; } | run 2>&1); then echo "ok    $(basename "$f" .test.sql)"
   else failed=1; echo "FAIL  $(basename "$f" .test.sql)"; echo "$out" | grep -E 'ERROR' | head -3 | sed 's/^/      /'; fi
 done
+# Two phones, a bad connection, and the real function. Needs Node.
+if command -v node >/dev/null; then node tests/db/bad_connection.mjs "$db" || failed=1
+else failed=1; echo "FAIL  bad_connection: Node is missing"; fi
 psql -qX -d postgres -c "drop database $db"
 exit $failed

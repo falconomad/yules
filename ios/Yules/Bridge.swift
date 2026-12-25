@@ -32,7 +32,16 @@ final class Bridge: NSObject, WKScriptMessageHandlerWithReply, WKNavigationDeleg
             replyHandler(Self.load(value as? String ?? "") ?? NSNull(), nil)
             return
         case "save":
-            if let pair = value as? [String: Any], let key = pair["key"] as? String { Self.save(key, pair["data"]) }
+            if let pair = value as? [String: Any], let key = pair["key"] as? String { _ = Self.save(key, pair["data"]) }
+        case "queue":
+            Task { replyHandler(await Sync.outbox.queue(value as? [String: Any] ?? [:]) ?? NSNull(), nil) }
+            return
+        case "sync":
+            Task { replyHandler(await Sync.send(), nil) }
+            return
+        case "token":
+            Task { replyHandler(await Sync.outbox.token(value as? String), nil) }
+            return
         case "plan":
             let plan = Self.data(value).flatMap { try? JSONDecoder().decode(Plan.self, from: $0) }
             // The page asks every few seconds. Only real changes are passed on.
@@ -87,17 +96,19 @@ final class Bridge: NSObject, WKScriptMessageHandlerWithReply, WKNavigationDeleg
 
     // MARK: What the page keeps
 
-    private static func load(_ key: String) -> Any? {
+    nonisolated static func load(_ key: String) -> Any? {
         guard let data = Vault.keys.contains(key) ? Vault.read(key) : Store.read(key) else { return nil }
         return try? JSONSerialization.jsonObject(with: data, options: .fragmentsAllowed)
     }
 
-    private static func save(_ key: String, _ value: Any?) {
+    /// False if it isn't there afterwards, for example because the iPhone is full.
+    nonisolated static func save(_ key: String, _ value: Any?) -> Bool {
         let data = data(value)
         if Vault.keys.contains(key) { Vault.write(key, data) } else { Store.write(key, data) }
+        return (Vault.keys.contains(key) ? Vault.read(key) : Store.read(key)) == data
     }
 
-    private static func data(_ value: Any?) -> Data? {
+    private nonisolated static func data(_ value: Any?) -> Data? {
         guard let value, !(value is NSNull) else { return nil }
         return try? JSONSerialization.data(withJSONObject: value, options: .fragmentsAllowed)
     }
