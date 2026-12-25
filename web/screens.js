@@ -36,10 +36,28 @@ function plan() {
 }
 const publish = () => native('plan', plan()).catch(() => {});
 
-/* ---- Changes wait here until the server has them. So everything can also be written down without a connection. ---- */
-const row = (d, e) => ({ day: d, mood: e.mood, symptoms: e.sym, flow: e.flow, intimacy: e.intimacy, pill: !!e.pill, mucus: e.mucus, weight: e.weight, temperature: e.temperature, note: e.note || null });
+/* ---- Changes wait on the phone until the server has them. So everything can also be written down without a connection. ---- */
+const row = e => ({ mood: e.mood, symptoms: e.sym, flow: e.flow, intimacy: e.intimacy, pill: !!e.pill, mucus: e.mucus, weight: e.weight, temperature: e.temperature, note: e.note || null });
+const unrow = ({ symptoms, ...e }) => ({ ...e, ...(symptoms && { sym: symptoms }), ...('note' in e && { note: e.note || '' }) });
+/** Only the fields that differ. What she didn't touch must not overwrite what another phone wrote. */
+const changed = (entry, base) => { const a = row({ ...EMPTY(), ...entry }), b = row({ ...EMPTY(), ...base }); return Object.fromEntries(Object.entries(a).filter(([k, v]) => JSON.stringify(v ?? null) !== JSON.stringify(b[k] ?? null))); };
+const uuid = () => { const b = crypto.getRandomValues(new Uint8Array(16)); b[6] = b[6] & 15 | 64; b[8] = b[8] & 63 | 128; return [...b].map((n, i) => ([4, 6, 8, 10].includes(i) ? '-' : '') + n.toString(16).padStart(2, '0')).join(''); };
+const waiting = () => S.outbox.filter(c => !c.no), refused = () => S.outbox.filter(c => c.no);
+/** The phone's list, without what belongs to another account. */
+function keepBox(box) {
+  if (!Array.isArray(box)) throw new Trouble('server', 'This phone couldn’t save that. Is its storage full?');
+  S.outbox = box.filter(c => c.who === api.session?.id);
+  S.marks?.();
+}
+/** Changes from before each one had its own ID. */
+async function renewBox() {
+  const old = S.outbox.filter(c => !c.id);
+  if (!old.length) return;
+  const at = Date.now();
+  keepBox(await native('queue', { drop: 'old', add: old.map(({ entry, ...c }, i) => ({ ...c, id: uuid(), at: at + i, ...(entry && { set: row({ ...EMPTY(), ...entry }) }) })) }));
+}
 function apply(c) {
-  if (c.do === 'log') isEmpty(c.entry) ? delete S.days[c.day] : S.days[c.day] = c.entry;
+  if (c.do === 'log') { const e = { ...EMPTY(), ...S.days[c.day], ...unrow(c.set) }; isEmpty(e) ? delete S.days[c.day] : S.days[c.day] = e; }
   if (c.do === 'period') {
     const s = day(c.start), near = S.her.periods.find(p => Math.abs(diff(p.s, s)) < 15), e = c.end ? day(c.end) : near?.e && near.e >= s && diff(near.e, s) < 15 ? near.e : null;
     S.her.periods = [...S.her.periods.filter(p => Math.abs(diff(p.s, s)) >= 15), { s, e }].sort((a, b) => a.s - b.s);
@@ -52,54 +70,56 @@ function apply(c) {
     if (flows.length) S.her.P = mean(flows);
   }
 }
-const deliver = c => c.do === 'log' ? isEmpty(c.entry) ? api.hers('day_logs?day=eq.' + c.day, { method: 'DELETE' }) : api.hers('day_logs', { method: 'POST', body: row(c.day, c.entry), prefer: 'resolution=merge-duplicates,return=minimal' })
-  : c.do === 'period' ? api.hers('rpc/record_period', { method: 'POST', body: { p_start: c.start, p_end: c.end || null } }) : api.hers('rpc/remove_period', { method: 'POST', body: { p_start: c.start } });
-let emptying = null;
-/** Sends what is waiting, oldest first. Only one round at a time, or two of them would each take an entry off the list. */
+/** When to try again by itself. The pauses grow, so an ill server isn't kept busy. */
+const again = { pause: 20000, at: 0 };
+/** Sends what is waiting. */
 async function empty() {
-  if (emptying) return emptying;
-  if (api.session) S.outbox = S.outbox.filter(c => c.who === api.session.id);
-  if (S.outbox.length) return emptying = sendAll();
-}
-async function sendAll() {
-  const done = c => { S.outbox = S.outbox.filter(x => x !== c); return save('outbox', S.outbox); };
-  try {
-    while (S.outbox.length) {
-      const c = S.outbox[0];
-      try { await deliver(c); } catch (e) {
-        if (e.kind === 'server') await done(c);  // the server will never take it: don't block everything behind it
-        throw e;
-      }
-      if (c.do === 'log' && c.day === iso(today()) && c.entry.mood) S.news = true;
-      await done(c);
+  for (;;) {
+    const r = await native('sync');
+    if (r.state === 'signedout') { api.session = null; throw new Trouble('signedout', 'Please sign in again.'); }
+    keepBox(r.box);
+    if (r.told) S.told = r.told;
+    if (r.told === 'busy') setTimeout(tellHim, 21000);
+    if (r.state !== 'ok') {
+      again.at = Date.now() + again.pause;
+      again.pause = Math.min(again.pause * 2, 600000);
+      throw new Trouble('offline', 'Yules can’t reach its server right now. Try again in a moment.');
     }
-  } finally { emptying = null; }
+    again.pause = 20000;
+    if (!waiting().length) return;             // otherwise something was written down meanwhile
+  }
 }
-/** If she has said something new today, his phone hears it now. */
-async function tellHim() {
-  if (!S.news || !S.partner) return null;
-  S.news = false;
-  const state = await api.tell(iso(today()));
-  if (state === 'busy') { S.news = true; setTimeout(tellHim, 21000); }
-  return state;
-}
+/** His phone was told something else a moment ago, so this news had to wait. */
+async function tellHim() { if (S.partner && await api.tell(iso(today())) === 'busy') setTimeout(tellHim, 21000); }
 const keepHer = () => save('her', { her: { ...S.her, periods: S.her.periods.map(p => ({ s: iso(p.s), e: p.e && iso(p.e) })), due: S.her.due && iso(S.her.due) }, cheeky: S.cheeky, theme: S.theme, days: S.days, partner: S.partner, week: S.week });
 const readHer = o => { Object.assign(S, o, { her: { ...o.her, periods: o.her.periods.map(p => ({ s: day(p.s), e: p.e ? day(p.e) : null })), due: o.her.due ? day(o.her.due) : null } }); };
 
 /* ---- Fetching ---- */
+/** The server hands out at most 1,000 days at once. */
+async function allDays() {
+  const all = [];
+  for (let from = ''; ;) {
+    const some = await api.hers('day_logs?select=day,mood,symptoms,flow,intimacy,pill,mucus,weight,temperature,note&order=day.desc&limit=1000' + from);
+    all.push(...some);
+    if (some.length < 1000) return all;
+    from = '&day=lt.' + some[some.length - 1].day;
+  }
+}
 async function fetchHer() {
+  const turn = S.turn = (S.turn || 0) + 1;
   await empty();
   const now = iso(today()), [p, s, l, x, w] = await Promise.all([
     api.hers('profiles?select=name,cycle_length,period_length,cheeky,learns,reminders,theme,due_date,share_pregnancy'), api.hers('periods?select=start_date,end_date&order=start_date'),
-    api.hers('day_logs?select=day,mood,symptoms,flow,intimacy,pill,mucus,weight,temperature,note&order=day.desc&limit=1000'), api.hers('partners?select=name'),
+    allDays(), api.hers('partners?select=name'),
     api.hers('rpc/my_week', { method: 'POST', body: { p_today: now } })]);
   if (!p.length || !s.length) { S.half = p[0]?.name; return false; }
-  if (S.outbox.length) return true;          // something was written down meanwhile: the next round has it all
+  if (turn !== S.turn && S.her) return true; // a later round has newer answers
   const f = p[0];
   S.her = { name: f.name, L: f.cycle_length, P: f.period_length, learns: f.learns, rem: f.reminders, due: f.due_date ? day(f.due_date) : null, shares: f.share_pregnancy, periods: s.map(x => ({ s: day(x.start_date), e: x.end_date ? day(x.end_date) : null })) };
   S.cheeky = f.cheeky;
   S.theme = f.theme;
-  S.days = Object.fromEntries(l.map(({ day: d, symptoms, ...e }) => [d, { ...e, sym: symptoms, note: e.note || '' }]));
+  S.days = Object.fromEntries(l.map(({ day: d, ...e }) => [d, unrow(e)]).filter(([, e]) => !isEmpty(e)));
+  waiting().forEach(apply);                  // written down meanwhile
   S.partner = x[0]?.name || null;
   if (S.partner) S.code = null;
   S.week = w;
@@ -122,12 +142,13 @@ async function fetchHim() {
   publish();
   return true;
 }
-/** `keepBox`: her login ran out, but what she wrote down offline must survive until she is back. */
-async function forget(keepBox) {
+/** `stays`: her login ran out, but what she wrote down offline must survive until she is back. */
+async function forget(stays) {
   Object.assign(S, { her: null, him: null, days: {}, partner: null, code: null, week: [], token: null, done: null, half: null, theme: 'mood', cheeky: true });
-  if (!keepBox) S.outbox = [];
-  for (const k of ['her', 'him', 'token', 'done', 'asked', ...(keepBox ? [] : ['outbox', 'lock'])]) await save(k, null);
-  if (!keepBox) S.lock = false;
+  if (!stays) S.outbox = [];
+  for (const k of ['her', 'him', 'token', 'done', 'asked', ...(stays ? [] : ['lock'])]) await save(k, null);
+  if (!stays) await native('queue', { drop: 'all' });
+  if (!stays) S.lock = false;
   await native('plan', null);
 }
 
@@ -139,7 +160,9 @@ class App extends Tracker {
   async start() {
     const his = await load('his');
     [api.session, S.token, S.done, S.quiet, S.lock, S.units, S.asked, S.outbox] = await Promise.all(['session', 'token', 'done', 'quiet', 'lock', 'units', 'asked', 'outbox'].map(load));
-    S.outbox ||= [];
+    S.outbox = (S.outbox || []).filter(c => c.who === api.session?.id);
+    S.marks = () => this.marks();
+    if (api.session) await renewBox();
     if (his) S.his = his;
     if (S.token) {
       const old = await load('him');
@@ -165,7 +188,6 @@ class App extends Tracker {
           if (shown) { this.perform(); }
         }
       } else if (await fetchHer()) {
-        tellHim();
         // Never pull the page away while she is choosing or writing something.
         const calm = !$('.sheet', this.ui) && !/INPUT|TEXTAREA/.test(document.activeElement?.tagName);
         if (this.view === 'waiting' || this.view === 'offline') this.go('her');
@@ -251,7 +273,7 @@ class App extends Tracker {
     this.sheet(`<h1>Has it started?</h1><p class="lead">${late > 0 ? `It was due ${late === 1 ? 'yesterday' : late + ' days ago'}. A few days either way is normal.` : late === 0 ? 'Yules expected it today.' : `Yules expects it around ${around()}.`}</p><div class="stackb"><button class="pill main" data-a="yes">Yes, today</button><button class="pill" data-a="other">Yes, another day</button><button class="quiet" data-a="notyet">Not yet</button></div>`, 'Has your period started?');
   }
   feel() {
-    const l = logged(), old = S.days[iso(today())], f = this.f ??= { mood: mood() || 'calm', sym: old ? [...old.sym] : [] }, m = MOODS[f.sym.includes('flirty') ? 'flirty' : f.mood], few = ['cramps', 'bloating', 'headache', 'fatigue', 'flirty'];
+    const l = logged(), old = S.days[iso(today())], f = this.f ??= { mood: mood() || 'calm', sym: (this.f0 = old ? [...old.sym] : []).slice() }, m = MOODS[f.sym.includes('flirty') ? 'flirty' : f.mood], few = ['cramps', 'bloating', 'headache', 'fatigue', 'flirty'];
     this.wear(m);
     this.html(`<div class="top"><button class="quiet" data-a="home">Back</button></div><div class="gap"></div><div class="body center"><p class="facts">How do you really feel?</p>${word(m.name)}<div class="trio">${PICK.map(k => `<button class="chip" data-a="mood" data-v="${k}" aria-pressed="${k === f.mood}">${MOODS[k].name}</button>`).join('')}</div><div class="chips">${few.map(k => `<button class="chip" data-a="sym" data-v="${k}" aria-pressed="${f.sym.includes(k)}">${SYM[k][0]}</button>`).join('')}<button class="chip" data-a="more-today">More…</button></div><button class="pill main" data-a="save">${S.partner ? 'Save and tell ' + esc(S.partner) : 'Save for today'}</button>${l ? '<button class="quiet" data-a="forecast">Use the forecast again</button>' : ''}</div>`);
     this.stage();
@@ -298,30 +320,40 @@ class App extends Tracker {
     const w = this.el.clientWidth;
     if (!calm) for (let i = 0; i < 46; i++) this.bit({ k: 'bar', x: w / 2 + (Math.random() - .5) * w * .7, y: this.el.clientHeight * .72, vx: (Math.random() - .5) * 260, vy: -330 - Math.random() * 300, g: 560, life: 2.2, s: 8 + Math.random() * 5, vr: (Math.random() - .5) * 16, c: ['#ff7fa6', '#ffd15c', '#7fd8bd', '#c49bff', '#fff'][i % 5] });
   }
-  sure() {
-    const him = !!S.him, dim = document.createElement('button');
+  sure(ask) {
+    const him = !!S.him, { title, text, action, yes, no = 'Keep it' } = ask || (him ? { title: `Leave ${esc(S.him.name)}?`, text: 'You’ll need a new code to come back.', action: 'leave', yes: 'Leave' }
+      : { title: 'Delete everything?', text: 'Your account, dates and everything you wrote down are deleted for good. This can’t be undone.', action: 'delete', yes: 'Delete my account' }), dim = document.createElement('button');
     dim.className = 'dim';
     dim.dataset.a = 'shut';
     dim.setAttribute('aria-label', 'Close');
     this.ui.append(dim);
-    this.sheet(`<h1>${him ? `Leave ${esc(S.him.name)}?` : 'Delete everything?'}</h1><p class="lead">${him ? 'You’ll need a new code to come back.' : 'Your account, dates and everything you wrote down are deleted for good. This can’t be undone.'}</p><div class="stackb"><button class="pill main" data-a="${him ? 'leave' : 'delete'}">${him ? 'Leave' : 'Delete my account'}</button><button class="quiet" data-a="shut">Keep it</button></div>`, 'Are you sure?');
+    this.sheet(`<h1>${title}</h1><p class="lead">${text}</p><div class="stackb"><button class="pill main" data-a="${action}">${yes}</button><button class="quiet" data-a="shut">${no}</button></div>`, 'Are you sure?');
   }
-  /** Shows a change at once and sends it. Without a connection it waits on the phone. */
-  async change(c) {
-    S.outbox.push({ ...c, who: api.session.id });
-    apply(c);
-    await save('outbox', S.outbox);
-    await keepHer();
-    publish();
-    try { await fetchHer(); S.told = await tellHim(); return true; } catch (e) {
+  /** Saves a change on the phone, shows it, and sends it. Without a connection it waits on the phone. `base` is what a day looked like when she opened it. */
+  async change({ entry, base, ...c }) {
+    if (entry) {
+      c.set = changed(entry, base || S.days[c.day]);
+      if (S.partner && entry.mood && c.day === iso(today())) c.tell = true;
+    }
+    S.told = null;
+    if (!c.set || Object.keys(c.set).length) {
+      c = { ...c, id: uuid(), who: api.session.id, at: Math.max(Date.now(), ...waiting().map(x => x.at + 1)) };
+      keepBox(await native('queue', { add: [c] }));
+      apply(c);
+      await keepHer();
+      publish();
+    }
+    try { await fetchHer(); return true; } catch (e) {
       if (e.kind !== 'offline') throw e;
-      this.tell('Saved on this phone', 'Yules sends it as soon as it can.');
-      return false;
+      return !S.outbox.some(x => x.id === c.id);      // it may have arrived although the rest didn't
     }
   }
+  /** Shows on every page of hers when something hasn't arrived yet. */
+  marks() { const b = $('.wait', this.ui); if (b) { b.textContent = syncText(); b.hidden = !S.outbox.length; } }
   /** What really happened, in plain words. */
   saved(synced) {
     if (!synced) return ['Saved on this phone', 'Yules sends it as soon as it can.'];
+    if (refused().length) return ['Not saved online', 'Look under Settings, Syncing.'];
     const t = S.told, him = S.partner;
     S.told = null;
     return ['Saved', !t || t === 'nothing' ? 'Pip has it.' : t === 'sent' || t === 'busy' ? `${him} is being told right now.` : t === 'known' ? `${him} already knows.` : `${him} sees it when his phone next looks for news.`];
@@ -406,13 +438,13 @@ class App extends Tracker {
       case 'sym': { const s = this.f.sym, i = s.indexOf(v); i < 0 ? s.push(v) : s.splice(i, 1); b.setAttribute('aria-pressed', i < 0); if (v === 'flirty') { if (i < 0) this.f.mood = 'happy'; this.draw(); } return; }
       case 'save':
         return this.run(b, async () => {
-          const synced = await this.change({ do: 'log', day: iso(today()), entry: { ...EMPTY(), ...S.days[iso(today())], ...this.f } });
+          const synced = await this.change({ do: 'log', day: iso(today()), entry: { ...EMPTY(), ...S.days[iso(today())], ...this.f }, base: { ...S.days[iso(today())], sym: this.f0 } });
           this.day = null; this.go('her'); this.kv += 8; buzz('success');
           this.tell(...this.saved(synced));
         });
       case 'forecast':
         return this.run(b, async () => { const e = { ...EMPTY(), ...S.days[iso(today())], mood: null }; e.sym = e.sym.filter(x => x !== 'flirty'); await this.change({ do: 'log', day: iso(today()), entry: e }); this.day = null; this.go('her'); });
-      case 'more-today': this.on = today(); this.draft = { ...EMPTY(), ...structuredClone(S.days[iso(today())] || {}), ...this.f }; this.from = 'her'; return this.go('diary');
+      case 'more-today': this.on = today(); this.base = structuredClone(S.days[iso(today())] || {}); this.draft = { ...EMPTY(), ...structuredClone(this.base), ...this.f }; this.from = 'her'; return this.go('diary');
       case 'today-diary': this.on = today(); this.draft = null; this.from = 'her'; return this.go('diary');
       case 'yes':
         return this.run(b, async () => { const ok = await this.change({ do: 'period', start: iso(today()) }); this.day = null; this.go('her'); this.kv += 8; buzz('success'); if (ok) this.tell('Recorded', `Next one around ${around()}.`); });
@@ -443,7 +475,7 @@ class App extends Tracker {
         if (t !== undefined) e.temperature = t.trim() ? stored('temperature', t) ?? -1 : null;
         if (bad(e.weight, 20, 400)) return this.tell('Hm', 'That weight doesn’t look right.');
         if (bad(e.temperature, 33, 43)) return this.tell('Hm', 'That temperature doesn’t look right.');
-        return this.run(b, async () => { const ok = await this.change({ do: 'log', day: iso(this.on), entry: e }); this.draft = null; this.day = null; this.go(this.from); this.kv += 8; buzz('success'); this.tell(...this.saved(ok)); });
+        return this.run(b, async () => { const ok = await this.change({ do: 'log', day: iso(this.on), entry: e, base: this.base }); this.draft = null; this.day = null; this.go(this.from); this.kv += 8; buzz('success'); this.tell(...this.saved(ok)); });
       }
       // Settings
       case 'settings': this.page = null; return this.go('settings');
@@ -469,7 +501,7 @@ class App extends Tracker {
           if (!S.lock && !await native('canLock')) return this.tell('No screen lock', 'Set up a PIN, fingerprint or face on this phone first.');
           S.lock = !S.lock; await save('lock', S.lock); native('lock', S.lock); this.draw();
         });
-      case 'export': return void native('export', { name: `Yules-${iso(today())}.csv`, text: this.table() });
+      case 'export': return this.run(b, async () => { await fetchHer().catch(() => {}); await native('export', { name: `Yules-${iso(today())}.csv`, text: this.table() }); });
       case 'cheeky':
         return this.run(b, async () => { await api.hers('profiles?name=not.is.null', { method: 'PATCH', body: { cheeky: !S.cheeky }, prefer: 'return=minimal' }); await fetchHer(); b.setAttribute('aria-checked', S.cheeky); });
       case 'code':
@@ -486,8 +518,16 @@ class App extends Tracker {
         return this.run(b, async () => { await api.his('partner_leave', { p_token: S.token }); await forget(); this.be(0); this.go('welcome'); });
       case 'delete':
         return this.run(b, async () => { await api.hers('rpc/delete_account', { method: 'POST', body: {} }); await api.keep(null); await forget(); this.name = this.first = null; this.go('welcome'); });
-      case 'out':
-        return this.run(b, async () => { await api.signOut(); await forget(); this.name = this.first = null; this.go('welcome'); });
+      case 'out': case 'out-anyway':
+        return this.run(b, async () => {
+          if (S.outbox.length) await empty().catch(() => {});
+          if (S.outbox.length && a === 'out') return this.sure({ title: 'Sign out now?', text: `${entries(S.outbox.length)} on this phone ${S.outbox.length === 1 ? 'hasn’t' : 'haven’t'} reached your account yet. Signing out deletes ${S.outbox.length === 1 ? 'it' : 'them'}.`, action: 'out-anyway', yes: 'Sign out and delete', no: 'Stay' });
+          await api.signOut(); await forget(); this.name = this.first = null; this.go('welcome');
+        });
+      case 'syncing': this.page = 'sync'; return this.go('settings');
+      case 'send-now': return this.run(b, async () => { try { await fetchHer(); } finally { this.draw(); } });
+      case 'retry': return this.run(b, async () => { keepBox(await native('queue', { again: [v] })); try { await fetchHer(); } finally { this.draw(); } });
+      case 'discard': return this.run(b, async () => { keepBox(await native('queue', { drop: [v] })); this.draw(); await fetchHer().catch(e => { if (e.kind !== 'offline') throw e; }); this.draw(); });
     }
   }
 }
@@ -520,6 +560,7 @@ requestAnimationFrame(function loop(ms) {
 /** Called when the app comes back to the front, and every 20 seconds while he is looking, she is waiting for him, or something is waiting to be sent. */
 const awake = () => { if (document.hidden) return; if (app.shownDay && app.shownDay !== iso(today())) { app.day = null; if (app.view === 'her') app.draw(); } app.refresh(); };
 document.addEventListener('visibilitychange', awake);
-setInterval(() => { if (!document.hidden && (S.token || S.code || S.outbox.length)) awake(); }, 20000);
+window.addEventListener('online', awake);
+setInterval(() => { if (!document.hidden && (S.token || S.code || (waiting().length && Date.now() >= again.at))) awake(); }, 20000);
 app.go('waiting');
 app.start().catch(e => { console.error(e); app.go('welcome'); });

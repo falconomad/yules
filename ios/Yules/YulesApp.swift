@@ -18,10 +18,14 @@ struct YulesApp: App {
                 .preferredColorScheme(.light)
         }
         .onChange(of: phase) { _, now in
-            if now == .background { Courier.askForBackgroundTime() }
+            if now == .background {
+                Courier.askForBackgroundTime()
+                if Sync.isWaiting { Task { await Sync.send() } }
+            }
             door.changed(to: now)
         }
         .backgroundTask(.appRefresh(Courier.taskName)) {
+            if Sync.isWaiting { _ = await Sync.send() }
             Courier.askForBackgroundTime()
             await Courier.refresh(tellsHim: true)
         }

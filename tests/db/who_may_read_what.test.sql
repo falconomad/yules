@@ -7,7 +7,7 @@ do $$ declare id uuid := pg_temp.couple(3); begin
   reset role;
 end $$;
 do $$ declare f text; t text; begin
-  foreach t in array array['profiles','periods','day_logs','invites','partners','messages'] loop
+  foreach t in array array['profiles','periods','day_logs','invites','partners','messages','changes'] loop
     perform pg_temp.ok(not has_table_privilege('anon', 'public.' || t, 'select, insert, update, delete'), 'without a login one can reach the table ' || t);
   end loop;
   -- Everything a phone without a login may call. A new function has to be added here on purpose.

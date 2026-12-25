@@ -8,7 +8,7 @@ enum Courier {
     static let taskName = "com.falconomad.yules.refresh"
 
     static func askForBackgroundTime() {
-        guard Store.plan?.isHis == true else { return }
+        guard Store.plan?.isHis == true || Sync.isWaiting else { return }
         let request = BGAppRefreshTaskRequest(identifier: taskName)
         request.earliestBeginDate = .now.addingTimeInterval(20 * 60)
         try? BGTaskScheduler.shared.submit(request)

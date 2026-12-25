@@ -1,0 +1,106 @@
+import Foundation
+
+/// The changes that wait for the server, and her login. `web/outbox.js` does the same in a browser and explains the rules; keep the two alike.
+/// It knows nothing about iOS, so it can be tested on its own (tests/ios). `Sync` connects it to the phone.
+actor Outbox {
+    typealias Json = [String: Any]
+    /// The status and the answer, or nil if there is no connection.
+    typealias Post = (_ path: String, _ token: String?, _ body: Json) async -> (status: Int, data: Any?)?
+
+    private let load: (String) -> Any?
+    private let save: (String, Any?) -> Bool
+    private let post: Post
+    private let now: () -> Int
+    private let today: () -> String
+    private var sending: Task<Json, Never>?
+    private var renewing: Task<Json, Never>?
+
+    init(load: @escaping (String) -> Any?, save: @escaping (String, Any?) -> Bool, post: @escaping Post, now: @escaping () -> Int, today: @escaping () -> String) {
+        self.load = load
+        self.save = save
+        self.post = post
+        self.now = now
+        self.today = today
+    }
+
+    private var box: [Json] { load("outbox") as? [Json] ?? [] }
+    private var session: Json? { load("session") as? Json }
+
+    /// Nil: the phone couldn't save it. Then the page says so.
+    func queue(_ order: Json) -> [Json]? {
+        let add = order["add"] as? [Json] ?? [], drop = order["drop"] as? [String] ?? [], again = order["again"] as? [String] ?? []
+        let how = order["drop"] as? String
+        var next = how == "all" ? [] : box.filter { how == "old" ? $0["id"] is String : !drop.contains($0["id"] as? String ?? "") }
+        for i in next.indices where again.contains(next[i]["id"] as? String ?? "") { next[i]["no"] = nil }
+        next += add
+        return save("outbox", next) ? next : nil
+    }
+
+    /// Sends what is waiting. Something only leaves the list after the server has said "ok" to it.
+    func sync() async -> Json {
+        if let sending { return await sending.value }
+        let task = Task { await send() }
+        sending = task
+        return await task.value
+    }
+
+    private func send() async -> Json {
+        defer { sending = nil }
+        var told: String?, stale: String?
+        func end(_ state: String) -> Json { ["state": state, "told": told ?? NSNull(), "box": box] }
+        while true {
+            guard let who = session?["id"] as? String else { return end("signedout") }
+            let list = Array(box.filter { $0["id"] is String && $0["who"] as? String == who && $0["no"] == nil }.prefix(50))
+            if list.isEmpty { return end("ok") }
+            let key = await token(stale)
+            guard key["state"] as? String == "ok", let access = key["access"] as? String else { return end(key["state"] as? String ?? "offline") }
+            if key["id"] as? String != who { continue }
+            let answer = await post("/rest/v1/rpc/apply_changes", access, ["p_changes": list, "p_now": now()])
+            if answer?.status == 401, stale == nil { stale = access; continue }      // the key ran out early, for example because the clock is wrong
+            stale = nil
+            var said: [String: String] = [:]
+            if let answer, 200..<300 ~= answer.status, let all = answer.data as? [Json] {
+                for one in all { if let id = one["id"] as? String { said[id] = one["state"] as? String } }
+            }
+            let ids = list.compactMap { $0["id"] as? String }
+            guard ids.contains(where: { said[$0] != nil }) else { return end("offline") }
+            // The list may have grown meanwhile, so it is read again.
+            let next: [Json] = box.compactMap { change in
+                guard let id = change["id"] as? String, let state = said[id] else { return change }
+                if state == "ok" { return nil }
+                return state == "rejected" ? change.merging(["no": true]) { $1 } : change
+            }
+            guard save("outbox", next) else { return end("offline") }
+            let day = today()
+            if list.contains(where: { $0["tell"] as? Bool == true && $0["day"] as? String == day && said[$0["id"] as? String ?? ""] == "ok" }) {
+                told = ((await post("/functions/v1/tell-partner", access, ["today": day]))?.data as? Json)?["state"] as? String ?? "failed"
+            }
+        }
+    }
+
+    /// Hands out her key, and renews it when needed. Only here, because each refresh key works once. `stale`: a key the server has just refused.
+    func token(_ stale: String?) async -> Json {
+        if let renewing { return await renewing.value }
+        let task = Task { await renew(stale) }
+        renewing = task
+        return await task.value
+    }
+
+    private func renew(_ stale: String?) async -> Json {
+        defer { renewing = nil }
+        guard let s = session, let access = s["access"] as? String, let refresh = s["refresh"] as? String, let id = s["id"] as? String else { return ["state": "signedout"] }
+        if access != stale, (s["until"] as? NSNumber)?.doubleValue ?? 0 > Double(now() + 60_000) { return ["state": "ok", "access": access, "id": id] }
+        let answer = await post("/auth/v1/token?grant_type=refresh_token", nil, ["refresh_token": refresh])
+        let isSame = session?["refresh"] as? String == refresh       // she may have signed out meanwhile
+        guard let answer, answer.status < 500, ![408, 425, 429].contains(answer.status) else { return ["state": "offline"] }
+        if 200..<300 ~= answer.status {
+            guard let a = answer.data as? Json, let fresh = a["access_token"] as? String, let next = a["refresh_token"] as? String else { return ["state": "offline"] }
+            guard isSame else { return ["state": "signedout"] }
+            let life = (a["expires_in"] as? NSNumber)?.intValue ?? 3600
+            _ = save("session", ["access": fresh, "refresh": next, "until": now() + life * 1000, "id": id])
+            return ["state": "ok", "access": fresh, "id": id]
+        }
+        if isSame { _ = save("session", nil) }
+        return ["state": "signedout"]
+    }
+}

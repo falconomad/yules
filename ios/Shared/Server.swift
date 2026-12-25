@@ -3,8 +3,9 @@ import Foundation
 
 /// The one question his phone asks while the page is closed: how is she today?
 enum Server {
-    private static let base = URL(string: "https://zxsysxgihnlxcgnanhbu.supabase.co/rest/v1/rpc/")!
-    private static let key = "sb_publishable_c8yKtoC_rlskNOnyUYsvkQ_C9H5QW61"
+    static let home = URL(string: "https://zxsysxgihnlxcgnanhbu.supabase.co")!
+    private static let base = home.appendingPathComponent("rest/v1/rpc")
+    static let key = "sb_publishable_c8yKtoC_rlskNOnyUYsvkQ_C9H5QW61"
 
     struct View: Decodable {
         struct Day: Decodable { var day: String; var text: String? }
