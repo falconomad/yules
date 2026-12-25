@@ -49,7 +49,9 @@ const api = {
       over_email_send_rate_limit: 'Too many emails for now. Try again in an hour.',
       over_request_rate_limit: 'Too many tries. Wait a minute.',
     };
-    throw new Trouble(answer.status === 401 ? 'signedout' : 'server', words[code] || 'Something went wrong. Please try again.');
+    // The server is busy or ill. That passes, so it counts like a missing connection: nothing is thrown away and nobody is signed out.
+    const passes = answer.status >= 500 || [408, 425, 429].includes(answer.status);
+    throw new Trouble(passes ? 'offline' : answer.status === 401 ? 'signedout' : 'server', words[code] || (passes ? 'Yules can’t reach its server right now. Try again in a moment.' : 'Something went wrong. Please try again.'));
   },
 
   async keep(answer) {

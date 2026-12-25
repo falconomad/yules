@@ -1,6 +1,6 @@
 # Yules
 
-A cycle app for couples. She enters one date and Pip acts out the mood of every day. He joins with her secret code and gets one mission a day from Bo. He can only look.
+A cycle app for couples. She enters one date and Pip acts out the mood of every day. He joins with her secret code and gets one mission a day from Bo. He can only look, and he only learns what she says herself.
 
 | Folder | What it is |
 |---|---|
@@ -10,6 +10,7 @@ A cycle app for couples. She enters one date and Pip acts out the mood of every 
 | `supabase/migrations/` | The database, step by step. All of it is already live. |
 | `supabase/functions/tell-partner/` | Tells his phone at once when she says how she feels. Already live. |
 | `design/` | The approved prototype. |
+| `tests/` | Checks for the database and the page. GitHub runs them for every pull request. |
 
 ## Run it on an iPhone
 1. Open `ios/Yules.xcodeproj`.
@@ -19,6 +20,12 @@ A cycle app for couples. She enters one date and Pip acts out the mood of every 
 ## Run it on Android
 1. In Android Studio choose Open and pick this folder.
 2. Wait until it has finished syncing, choose the phone and press Run.
+
+## Run the checks
+- `tests/db/run.sh` builds the database from the migrations in a throwaway Postgres (15 or newer) and tests it. It never touches the live project.
+- `node --test tests/web/*.test.mjs` tests the page.
+- `gradle :app:assembleDebug` with Gradle 8.7 builds the Android app. The project has no `gradlew`.
+- GitHub also builds the iPhone app, but only when a pull request changes something that app uses, because Macs there are slow to get.
 
 ## How it fits together
 - `web/engine.js`: characters, outfits, movements, tricks. The drawing itself is the shader in `web/index.html`.
@@ -37,7 +44,10 @@ A cycle app for couples. She enters one date and Pip acts out the mood of every 
 
 ## Privacy
 - Her dates, moods and symptoms sit behind row level security: only her login can read them.
-- He has no account. His phone holds a long random key, and the database only stores its hash. `partner_view` gives him today's mood, her symptoms and finished messages. Never a date, a day number or the moods ahead.
+- He has no account. His phone holds a long random key, and the database only stores its hash. `partner_view` gives him the mood and symptoms she reported for today, one finished message, and a pregnancy only if she shares it.
+- Nothing worked out from her cycle may reach him, not even as an estimate. If she says nothing, his answer is the same on every day of her cycle and during a pregnancy she hasn't shared. His message is then a neutral one (mood `quiet`), chosen by the date only.
+- The symptoms she shares can still hint at her cycle, for example cramps every month.
+- Notifications on both phones only say that there is something new, until the person switches "Hide text in notifications" off. Widgets keep their words unless the person switches it on.
 - Logins are in the iPhone's keychain, and in private app storage on Android. Neither is backed up.
 
 ## Turn on instant messages to his iPhone

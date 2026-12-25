@@ -29,8 +29,10 @@ struct Plan: Codable, Equatable {
     var minute: Int?
     /// False: no message in the morning. The widget still shows it.
     var morning: Bool?
-    /// Keeps the words out of notifications and widgets.
+    /// Keeps the words out of notifications. On until the person wants them there.
     var hidden: Bool
+    /// Keeps the words out of widgets too. Only if the person asked for it. Plans from before this existed don't have it.
+    var bare: Bool?
     /// Changes whenever her mood does. Only used on his phone.
     var sign: String
     var days: [Day]
@@ -38,6 +40,7 @@ struct Plan: Codable, Equatable {
     var daily: [Daily]?
 
     var isHis: Bool { role == "him" }
+    var isBare: Bool { bare ?? hidden }
     var today: Day? { on(.now) }
     func on(_ date: Date) -> Day? {
         let key = Self.key(date)

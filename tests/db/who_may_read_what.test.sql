@@ -1,0 +1,16 @@
+create temp table seen (what text, n bigint); grant all on seen to public;
+do $$ declare id uuid := pg_temp.couple(3); begin
+  insert into public.day_logs (user_id, day, mood) values (id, current_date, 'happy');
+  -- Another woman sees nothing of hers.
+  perform pg_temp.be('authenticated', gen_random_uuid());
+  perform pg_temp.ok((select count(*) from public.profiles) + (select count(*) from public.periods) + (select count(*) from public.day_logs) + (select count(*) from public.partners) = 0, 'someone else can read her data');
+  reset role;
+end $$;
+do $$ declare f text; t text; begin
+  foreach t in array array['profiles','periods','day_logs','invites','partners','messages'] loop
+    perform pg_temp.ok(not has_table_privilege('anon', 'public.' || t, 'select, insert, update, delete'), 'without a login one can reach the table ' || t);
+  end loop;
+  -- Everything a phone without a login may call. A new function has to be added here on purpose.
+  select string_agg(p.proname, ',' order by p.proname) into f from pg_proc p where p.pronamespace = 'public'::regnamespace and has_function_privilege('anon', p.oid, 'execute');
+  perform pg_temp.ok(f = 'partner_device,partner_leave,partner_view,redeem_invite', 'open without a login: ' || f);
+end $$;
