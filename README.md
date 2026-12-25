@@ -10,7 +10,7 @@ A cycle app for couples. She enters one date and Pip acts out the mood of every 
 | `supabase/migrations/` | The database, step by step. All of it is already live. |
 | `supabase/functions/tell-partner/` | Tells his phone at once when she says how she feels. Already live. |
 | `design/` | The approved prototype. |
-| `tests/` | Checks for the database and the page. GitHub runs them for every pull request. |
+| `tests/` | Checks for the database, the page and the syncing of both apps. GitHub runs them for every pull request. |
 
 ## Run it on an iPhone
 1. Open `ios/Yules.xcodeproj`.
@@ -22,9 +22,10 @@ A cycle app for couples. She enters one date and Pip acts out the mood of every 
 2. Wait until it has finished syncing, choose the phone and press Run.
 
 ## Run the checks
-- `tests/db/run.sh` builds the database from the migrations in a throwaway Postgres (15 or newer) and tests it. It never touches the live project.
+- `tests/db/run.sh` builds the database from the migrations in a throwaway Postgres (15 or newer) and tests it, also with 1,000 rounds of bad connection on two phones. It needs Node, and never touches the live project.
 - `node --test tests/web/*.test.mjs` tests the page.
-- `gradle :app:assembleDebug` with Gradle 8.7 builds the Android app. The project has no `gradlew`.
+- `tests/ios/run.sh` tests the waiting list of the iPhone app. It needs Swift, but no iPhone.
+- `gradle :app:testDebugUnitTest :app:assembleDebug` with Gradle 8.7 tests the waiting list of the Android app and builds it. The project has no `gradlew`.
 - GitHub also builds the iPhone app, but only when a pull request changes something that app uses, because Macs there are slow to get.
 
 ## How it fits together
@@ -33,6 +34,9 @@ A cycle app for couples. She enters one date and Pip acts out the mood of every 
 - `web/screens.js`: what is on screen and what every button does.
 - `web/api.js`: the only file that talks to the phone (`native`) and to Supabase (`api`).
 - `ios/Yules/Bridge.swift` and `MainActivity.kt` answer `native`. `Courier` plans the notifications on both platforms.
+- What she writes goes on a waiting list on her phone first, and from there to the server: `Outbox.swift` on the iPhone, `Outbox.kt` on Android, `web/outbox.js` in a browser. They do the same thing, so change all three together. Only they may renew her login.
+- Every change has an ID and only holds the fields she changed. `apply_changes` in the database applies each ID once, and for each field the newest change wins. A change leaves the list only when the server has confirmed it. One that the server refuses stays visible under Settings, Syncing.
+- Apps from before this still work: the database notes the time of their changes by itself.
 - The daily messages live in the table `messages`. Change them there and no app update is needed.
 - If Pip or Bo change their look, the pictures for widgets and notifications have to be made again (`ios/Shared/Characters.xcassets`, `app/src/main/res/drawable-nodpi`).
 
@@ -58,10 +62,17 @@ Until this is done, his iPhone only looks for news when iOS allows it, which can
 
 Never put the `.p8` file in this folder or in Git.
 
-If he uses Android: the app looks for news about every 5 to 15 minutes, less often while the phone sleeps. Instant delivery there needs a Firebase project and a small addition to the app. The server side is ready (`FCM_SERVICE_ACCOUNT`).
+## Turn on instant messages to his Android phone
+Until this is done, his Android phone looks for news about every 5 to 15 minutes, less often while it sleeps. It needs a free Firebase project.
+1. console.firebase.google.com: **Create a project**, name it Yules. Google Analytics isn't needed, switch it off.
+2. On the project's front page choose the Android symbol. Package name `com.yules.app`, then **Register app**. Download `google-services.json` and put it in the folder `app/`. Skip the remaining steps, they are already in the code.
+3. In Firebase: the gear, **Project settings**, **Service accounts**, **Generate new private key**. A second JSON file is downloaded.
+4. Supabase, project yules, Edge Functions, Secrets. Add `FCM_SERVICE_ACCOUNT` with everything in that second file. Then delete the file from your computer.
+5. Build the app again, install it on his phone and open it once.
+
+Git ignores both files. The second one is a real key: never put it in this folder or in a chat. His phone gets its Firebase address only after he has joined, and gives it up when he leaves. Her phone never gets one. What travels through Google is the same as through Apple: only that there is something new, or the message itself once he has switched "Hide text in notifications" off.
 
 ## Not built yet
-- Instant messages to an Android partner, see above.
 - Resetting a forgotten password.
 - Other languages, and pill packs with a pause week.
 - Before publishing in Google Play: raise `compileSdk` and `targetSdk` to what Play asks for then, and check the page under the status bar.

@@ -16,6 +16,7 @@ import android.content.Intent
 import android.graphics.BitmapFactory
 import android.graphics.Color
 import android.os.Build
+import org.json.JSONObject
 import kotlin.concurrent.thread
 
 /** Delivers the messages: one each morning on both phones, and one to him when she says how she really feels. */
@@ -45,11 +46,32 @@ object Courier {
     private fun title(plan: Plan, mood: String?): String {
         if (plan.hidden || mood == null) return "Yules"
         val name = Cast.look(plan.isHis, mood).name.lowercase()
-        return if (!plan.isHis) "Today: probably $name" else plan.name + (if (",true," in plan.sign) " is " else " is probably ") + name
+        return if (!plan.isHis) "Today: probably $name" else plan.name + (if (plan.isFromHer) " is " else " is probably ") + name
     }
 
+    private fun words(plan: Plan, line: Plan.Line) = if (plan.hidden) (if (plan.isHis) "Bo has something for you." else "Pip has something for you.") else line.text
+
+    /** What he was told last. The day and her words, so that the same news never rings twice, whoever hears it first. */
+    private fun mark(plan: Plan) = JSONObject.quote("${Plan.key()}|${plan.sign}")
+
+    /** She has said something new: he hears it once. The page, the regular look for news and the instant message all come here. */
+    @Synchronized
+    fun tellHim(context: Context) {
+        val plan = Store.plan(context)?.takeIf { it.isHis && it.isFromHer } ?: return
+        val today = plan.today?.takeIf { it.mood != null } ?: return // without a mood it is yesterday's plan: nothing was learned today
+        if (Store.read(context, "told") != mark(plan)) show(context, plan, today)
+    }
+
+    /** He has just opened Yules and sees it there: an instant message that comes in late stays silent. */
+    @Synchronized
+    fun hasSeen(context: Context) {
+        Store.plan(context)?.takeIf { it.isHis && it.isFromHer }?.let { Store.write(context, "told", mark(it)) }
+    }
+
+    @Synchronized
     fun show(context: Context, plan: Plan, line: Plan.Line) {
-        val text = if (plan.hidden) (if (plan.isHis) "Bo has something for you." else "Pip has something for you.") else line.text ?: return
+        val text = words(plan, line) ?: return
+        if (plan.isHis && plan.isFromHer && line.mood != null && line.day == Plan.key()) Store.write(context, "told", mark(plan))
         val manager = context.getSystemService(NotificationManager::class.java)
         val note = if (Build.VERSION.SDK_INT >= 26) {
             manager.createNotificationChannel(NotificationChannel(CHANNEL, "Messages from Pip and Bo", NotificationManager.IMPORTANCE_DEFAULT))
@@ -100,7 +122,8 @@ class NewsJob : JobService() {
     override fun onStartJob(params: JobParameters): Boolean {
         thread {
             val isNews = Server.renew(this)
-            if (isNews) Store.plan(this)?.let { plan -> plan.today?.let { Courier.show(this, plan, it) } }
+            if (isNews) Courier.tellHim(this)
+            Postman.register(this)
             Courier.arrange(this)
             jobFinished(params, false)
             if (Store.plan(this)?.isHis == true) next(this)

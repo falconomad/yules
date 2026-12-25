@@ -28,6 +28,7 @@ import android.widget.TextView
 import org.json.JSONObject
 import org.json.JSONTokener
 import java.io.IOException
+import kotlin.concurrent.thread
 
 /** The page with Pip and Bo fills the screen. It is part of the app and is never loaded from the internet. */
 open class MainActivity : Activity() {
@@ -266,7 +267,9 @@ open class MainActivity : Activity() {
                     Courier.arrange(this@MainActivity)
                     // She has said something new while he has Yules open.
                     val new = Store.plan(this@MainActivity)
-                    if (old != null && new != null && old.isHis && new.isHis && new.sign.split(",").getOrNull(1) == "true" && (new.sign != old.sign || old.days.firstOrNull()?.day != Plan.key())) new.today?.let { Courier.show(this@MainActivity, new, it) }
+                    if (old != null && new != null && old.isHis && new.isHis && new.isFromHer && (new.sign != old.sign || old.days.firstOrNull()?.day != Plan.key())) Courier.tellHim(this@MainActivity)
+                    else if (old == null) Courier.hasSeen(this@MainActivity)
+                    thread { Postman.register(applicationContext) }
                 }
                 "askNotifications" -> runOnUiThread {
                     if (Build.VERSION.SDK_INT >= 33) requestPermissions(arrayOf("android.permission.POST_NOTIFICATIONS"), 1)
@@ -302,11 +305,11 @@ open class MainActivity : Activity() {
         @JavascriptInterface
         fun start(what: String, json: String, id: Int) {
             val page = web
-            Thread {
+            thread {
                 val outbox = Sync.outbox(this@MainActivity)
                 val result = runCatching { if (what == "sync") outbox.sync() else outbox.token(JSONTokener(json).nextValue() as? String) }.getOrElse { JSONObject().put("state", "offline").put("box", outbox.box()) }
                 runOnUiThread { if (web === page) page?.evaluateJavascript("answer($id,$result)", null) }
-            }.start()
+            }
         }
 
         /** The text of "data" exactly as the page sent it, whatever kind of value it is. */

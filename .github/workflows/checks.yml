@@ -24,6 +24,8 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with: { node-version: 22 }
       # Uses the Postgres that comes with the machine. Never the live project.
       - run: tests/db/run.sh
 

@@ -38,6 +38,8 @@ class Plan(val json: JSONObject) {
     /** Keeps the words out of widgets too. Only if the person asked for it. Plans from before this existed don't have it. */
     val bare = json.optBoolean("bare", hidden)
     val sign: String = json.optString("sign")
+    /** `sign` is "mood,from her,symptoms". True once she has said it herself. */
+    val isFromHer get() = sign.split(",").getOrNull(1) == "true"
     /** False: no message in the morning. The widget still shows it. */
     val morning = json.optBoolean("morning", true)
     private val hour = json.optInt("hour", 9)
@@ -67,16 +69,16 @@ class Plan(val json: JSONObject) {
     }
 }
 
-/** The one question his phone asks while the page is closed: how is she today? Never call this on the main thread. */
+/** What his phone asks and tells the server while the page is closed. Never call this on the main thread. */
 object Server {
-    private const val URL_ = "https://zxsysxgihnlxcgnanhbu.supabase.co/rest/v1/rpc/partner_view"
+    private const val BASE = "https://zxsysxgihnlxcgnanhbu.supabase.co/rest/v1/rpc/"
     private const val KEY = "sb_publishable_c8yKtoC_rlskNOnyUYsvkQ_C9H5QW61"
 
     /** Asks and stores. True if she has said something new herself. */
     fun renew(context: Context): Boolean {
         val old = Store.plan(context)?.takeIf { it.isHis } ?: return false
-        val token = Store.read(context, "token")?.let { JSONTokener(it).nextValue() as? String } ?: return false
-        val answer = ask(token) ?: return false
+        val token = token(context) ?: return false
+        val answer = call("partner_view", JSONObject().put("p_token", token).put("p_today", Plan.key())) ?: return false
         if (answer.trim() == "null") { // she has removed him
             Store.write(context, "plan", null)
             return false
@@ -94,8 +96,16 @@ object Server {
         }.getOrDefault(false)
     }
 
-    private fun ask(token: String): String? {
-        val line = runCatching { URL(URL_).openConnection() as HttpURLConnection }.getOrNull() ?: return null
+    /** His long key, once he has joined. */
+    fun token(context: Context): String? = Store.read(context, "token")?.let { JSONTokener(it).nextValue() as? String }
+
+    /** Tells the server where this phone can be reached at once. */
+    fun register(token: String, push: String, hidden: Boolean) =
+        call("partner_device", JSONObject().put("p_token", token).put("p_kind", "fcm").put("p_push", push).put("p_hidden", hidden)) != null
+
+    /** The answer as text, or null if there was none. */
+    private fun call(name: String, body: JSONObject): String? {
+        val line = runCatching { URL(BASE + name).openConnection() as HttpURLConnection }.getOrNull() ?: return null
         return try {
             line.connectTimeout = 10_000
             line.readTimeout = 10_000
@@ -103,8 +113,8 @@ object Server {
             line.doOutput = true
             line.setRequestProperty("apikey", KEY)
             line.setRequestProperty("Content-Type", "application/json")
-            line.outputStream.use { it.write(JSONObject().put("p_token", token).put("p_today", Plan.key()).toString().toByteArray()) }
-            if (line.responseCode == 200) line.inputStream.bufferedReader().use { it.readText() } else null
+            line.outputStream.use { it.write(body.toString().toByteArray()) }
+            if (line.responseCode in 200..299) line.inputStream.bufferedReader().use { it.readText() } else null
         } catch (e: java.io.IOException) {
             null
         } finally {
