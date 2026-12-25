@@ -66,7 +66,7 @@ Until this is done, his Android phone looks for news about every 5 to 15 minutes
 4. Supabase, project yules, Edge Functions, Secrets. Add `FCM_SERVICE_ACCOUNT` with everything in that second file. Then delete the file from your computer.
 5. Build the app again, install it on his phone and open it once.
 
-Git ignores both files. The second one is a real key: never put it in this folder or in a chat. His phone gets its Firebase address only after he has joined, and gives it up when he leaves. Her phone never gets one. As with Apple, the text of a message travels through Google's servers.
+Git ignores both files. The second one is a real key: never put it in this folder or in a chat. His phone gets its Firebase address only after he has joined, and gives it up when he leaves. Her phone never gets one. What travels through Google is the same as through Apple: only that there is something new, or the message itself once he has switched "Hide text in notifications" off.
 
 ## Not built yet
 - Resetting a forgotten password.
