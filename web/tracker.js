@@ -4,34 +4,20 @@
 /* ---- Working out the cycle ---- */
 const starts = () => S.her.periods.map(p => p.s), newest = () => S.her.periods[S.her.periods.length - 1].s, dayNow = () => diff(today(), newest()) + 1;
 const expecting = () => !!S.her?.due;
-// The same rule as expected_mood in the database.
-const expected = (d, L, P) => d < 1 || d > L + 14 ? null : d <= Math.min(2, P) ? 'tired' : d <= P ? 'sensitive' : d < L - 19 ? 'energetic' : d <= L - 13 ? 'happy' : d < L - 6 ? 'calm' : d < L - 3 ? 'sensitive' : 'irritated';
+// The rules themselves are in core.js, which counts in whole days.
+const START = midnight(new Date(1970, 0, 1)), num = d => diff(d, START), asDay = n => plus(START, n);
+const facts = () => ({ periods: S.her.periods.map(p => ({ s: num(p.s), e: p.e ? num(p.e) : null })), L: S.her.L, P: S.her.P, now: num(today()), expecting: expecting() });
+/** What her own entries say about a day of the running cycle: {mood, hits, of}, or null. It is worked out once for every page. */
+let learned = null;
+const lessons = () => learned ??= Core.moods(Object.entries(S.days).map(([k, e]) => ({ day: num(day(k)), mood: e.sym?.includes('flirty') ? null : e.mood })), facts());
+const guess = d => S.guess === false || expecting() ? null : lessons().mood(num(d));
+const because = g => `You felt ${MOODS[g.mood].name.toLowerCase()} on ${g.hits} of ${g.of} similar days.`;
 const due = () => plus(newest(), S.her.L);
 const range = (a, b) => (a.getMonth() === b.getMonth() ? a.getDate() : short(a)) + '–' + short(b);
-const around = () => range(plus(due(), -2), plus(due(), 2));
+const leeway = () => Core.leeway(facts().periods);
+const around = () => range(plus(due(), -leeway()), plus(due(), leeway()));
 
-/** What a date is: period, soon (a period is expected), ovulation, fertile, pms or plain. All but the first are estimates. */
-function kindOf(date) {
-  const all = S.her.periods, i = all.findLastIndex ? all.findLastIndex(p => p.s <= date) : all.map(p => p.s <= date).lastIndexOf(true);
-  if (i < 0) return { kind: 'plain' };
-  const p = all[i], next = all[i + 1], { L, P } = S.her;
-  let n = diff(date, p.s) + 1, length = next ? diff(next.s, p.s) : L;
-  if (n <= (p.e ? diff(p.e, p.s) + 1 : P)) return { kind: p.e || date <= today() ? 'period' : 'soon', n };
-  if (expecting()) return { kind: 'plain' };
-  if (next && length > 90) return { kind: 'plain' };
-  if (!next && n > L) {
-    // Beyond this cycle. If the period is late, everything ahead waits for it.
-    const from = due() < today() ? today() : due(), m = diff(date, from);
-    if (m < 0) return { kind: 'plain', late: true };
-    n = m % L + 1;
-    if (n <= P) return { kind: 'soon', n };
-  }
-  const egg = length - 14;
-  if (n === egg) return { kind: 'ovulation', n };
-  if (n >= egg - 5 && n < egg) return { kind: 'fertile', n };
-  if (n > length - 7) return { kind: 'pms', n };
-  return { kind: 'plain', n };
-}
+const kindOf = date => Core.kind(num(date), facts());
 const common = k => k.kind === 'period' || k.kind === 'soon' ? (k.n <= 2 ? ['cramps', 'backache', 'fatigue'] : ['fatigue', 'headache']) : k.kind === 'pms' || k.late ? ['bloating', 'breasts', 'cravings'] : [];
 const KIND = { period: 'Period', soon: 'Period expected', ovulation: 'Estimated ovulation', fertile: 'Estimated fertile day', pms: 'PMS is common now', plain: '' };
 
@@ -68,7 +54,7 @@ const agreed = what => answered(what) && S.consent[what].given;
 /** `k`: "mood", or something under Body. */
 const sees = k => !!S.partner && agreed('sharing') && !S.her.paused && (S.her.sees || []).includes(k);
 function heSees(e) {
-  if (!S.partner) return '';
+  if (!S.partner || (!e.mood && !e.sym.length)) return '';
   const p = esc(S.partner), all = [e.mood && sees('mood') && MOODS[e.mood].name, ...e.sym.filter(sees).map(k => SYM[k][0])].filter(Boolean);
   return !agreed('sharing') ? `${p} sees nothing until you choose what to share.` : S.her.paused ? `Sharing is paused. ${p} sees nothing of this.` : all.length ? `${p} sees: ${all.join(', ')}.` : `${p} sees nothing of this.`;
 }
@@ -102,22 +88,22 @@ class Tracker extends Phone {
   }
   pickedDay() {
     const d = this.picked, k = kindOf(d), e = S.days[iso(d)], box = $('#picked', this.ui), ahead = d > today(), period = S.her.periods.find(p => d >= p.s && diff(d, p.s) < 15 && (!p.e || d <= p.e || diff(d, p.s) < 15) && (k.kind === 'period' || !p.e));
-    const guess = !expecting() && (() => { const p = [...S.her.periods].reverse().find(p => p.s <= d); return p && !S.her.periods.some(x => x.s > p.s) ? expected(diff(d, p.s) + 1, S.her.L, S.her.P) : null; })();
+    const maybe = guess(d);
     const usual = common(k), parts = e ? [e.mood && MOODS[e.mood].name, ...e.sym.map(x => SYM[x][0]), e.flow && FLOW[e.flow] + ' flow', e.intimacy && 'Intimacy', e.pill && 'Pill taken', e.weight != null && shown('weight', e.weight) + ' ' + unit('weight'), e.temperature != null && shown('temperature', e.temperature) + ' ' + unit('temperature'), e.note && 'Note'].filter(Boolean) : [];
     const b = (a, t) => `<button class="chip" data-a="${a}">${t}</button>`;
-    box.innerHTML = `<h2>${diff(d, today()) ? fmt(d) : 'Today'}${KIND[k.kind] ? `<small>${KIND[k.kind]}</small>` : ''}</h2>${parts.length ? `<p>${esc(parts.join(' · '))}</p>` : `<p>${guess ? `Expected mood: ${MOODS[guess].name.toLowerCase()}.` : ahead ? 'Nothing to say about this day yet.' : 'Nothing written down.'}${usual.length ? ` Common: ${usual.map(x => SYM[x][0].toLowerCase()).join(', ')}.` : ''}</p>`}${ahead ? '' : `<div class="opts" style="margin-top:12px">${b('open-day', parts.length ? 'Change entries' : 'Write something down')}${S.her.periods.some(p => !diff(p.s, d)) ? (S.her.periods.length > 1 ? b('unperiod', 'Remove this period') : '') : b('start-here', 'Period started')}${period && diff(d, period.s) > 0 && (!period.e || diff(period.e, d)) ? b('end-here', 'Period ended') : ''}</div>`}`;
+    box.innerHTML = `<h2>${diff(d, today()) ? fmt(d) : 'Today'}${KIND[k.kind] ? `<small>${KIND[k.kind]}</small>` : ''}</h2>${parts.length ? `<p>${esc(parts.join(' · '))}</p>` : `<p>${maybe ? `Maybe ${MOODS[maybe.mood].name.toLowerCase()}. ${because(maybe)}` : ahead ? 'Nothing to say about this day yet.' : 'Nothing written down.'}${usual.length ? ` Common: ${usual.map(x => SYM[x][0].toLowerCase()).join(', ')}.` : ''}</p>`}${ahead ? '' : `<div class="opts" style="margin-top:12px">${b('open-day', parts.length ? 'Change entries' : 'Write something down')}${S.her.periods.some(p => !diff(p.s, d)) ? (S.her.periods.length > 1 ? b('unperiod', 'Remove this period') : '') : b('start-here', 'Period started')}${period && diff(d, period.s) > 0 && (!period.e || diff(period.e, d)) ? b('end-here', 'Period ended') : ''}</div>`}`;
   }
 
   /* ---- The diary of one day ---- */
   diary() {
     const d = this.on, e = this.draft ??= { ...EMPTY(), ...structuredClone(this.base = structuredClone(S.days[iso(d)] || {})) }, isToday = !diff(d, today()), y = $('.body', this.ui)?.scrollTop || 0;
     this.wear(e.sym.includes('flirty') ? MOODS.flirty : MOODS[e.mood] || HELLO);
-    const num = (what, name) => `<label>${name} (${unit(what)})<input name="${what}" inputmode="decimal" autocomplete="off" value="${shown(what, e[what])}"></label>`;
+    const field = (what, name) => `<label>${name} (${unit(what)})<input name="${what}" inputmode="decimal" autocomplete="off" value="${shown(what, e[what])}"></label>`;
     this.html(`${this.head(isToday ? 'Today' : fmt(d), 'close-day')}<div class="gap small"></div><div class="body long"><div class="card"><h2>Mood</h2><div class="opts">${PICK.map(k => `<button class="chip" data-a="set" data-f="mood" data-v="${k}" aria-pressed="${e.mood === k}">${MOODS[k].name}</button>`).join('')}</div></div>
 <div class="card"><h2>Body</h2><div class="opts">${Object.entries(SYM).filter(([k]) => k !== 'flirty' || isToday).map(([k, x]) => `<button class="chip" data-a="body" data-v="${k}" aria-pressed="${e.sym.includes(k)}">${x[0]}</button>`).join('')}</div></div>
 <p class="facts" style="margin:4px 6px 8px">${S.partner && isToday ? `<span class="sees">${heSees(e)}</span> ` : ''}Everything below always stays with you${S.partner ? '' : ', even if you add a partner'}.</p>
 <div class="card"><h2>Flow</h2>${this.chips('flow', FLOW, e.flow)}</div><div class="card"><h2>Intimacy</h2>${this.chips('intimacy', LOVE, e.intimacy)}</div><div class="card"><h2>Discharge</h2>${this.chips('mucus', MUCUS, e.mucus)}</div>
-<div class="card">${this.toggle('pill', 'Pill taken', e.pill)}</div><div class="card two2">${num('weight', 'Weight')}${num('temperature', 'Temperature')}</div><div class="card"><h2>Note</h2><textarea name="note" maxlength="2000" aria-label="Note" placeholder="Anything you want to remember">${esc(e.note || '')}</textarea></div></div><div class="foot" style="padding-top:8px"><button class="pill main" data-a="save-day">Save</button></div>`);
+<div class="card">${this.toggle('pill', 'Pill taken', e.pill)}</div><div class="card two2">${field('weight', 'Weight')}${field('temperature', 'Temperature')}</div><div class="card"><h2>Note</h2><textarea name="note" maxlength="2000" aria-label="Note" placeholder="Anything you want to remember">${esc(e.note || '')}</textarea></div></div><div class="foot" style="padding-top:8px"><button class="pill main" data-a="save-day">Save</button></div>`);
     const body = $('.body', this.ui);
     body.scrollTop = y;
     body.addEventListener('input', x => { const n = x.target.name; if (n === 'note') e.note = x.target.value; else if (n) e['typed_' + n] = x.target.value; });
@@ -136,6 +122,7 @@ class Tracker extends Phone {
     this.html(`${this.head('Insights')}<div class="gap small"></div><div class="body long"><div class="card stats"><div><b>${S.her.L}</b><span>days, your cycle</span></div><div><b>${S.her.P}</b><span>days, your period</span></div><div><b>${days.length > 1 ? Math.min(...days) + '–' + Math.max(...days) : '…'}</b><span>shortest to longest</span></div></div>
 ${card('Cycles', recent.length ? 'days, period in colour' : '', recent.length ? this.cycles(recent) : '<p>Record one more period and your first cycle appears here.</p>')}
 ${card('Moods', 'last 90 days', moods.length ? bars(moods, k => MOODS[k].name) : '<p>When you tell Yules how you really feel, it adds up here.</p>')}
+${S.guess === false || expecting() ? '' : card('Mood and cycle', '', lessons().worth ? '<p>Your moods seem to follow your cycle. Estimates from your own entries have been right more often than simply naming your usual mood, so Yules shows them. They are still guesses.</p>' : '<p>Not enough to go on yet. Yules only estimates a mood once your own entries show a pattern. That takes several cycles, and some people have none.</p>')}
 ${card('Body', 'last 90 days', body.length ? bars(body, k => SYM[k][0]) : '<p>Nothing written down yet.</p>')}
 ${['weight', 'temperature'].map(w => { const pts = logs.filter(e => e[w] != null).slice(-40); return pts.length > 1 ? card(w === 'weight' ? 'Weight' : 'Temperature', unit(w), this.line(pts.map(e => ({ d: e.d, v: shown(w, e[w]) })))) : ''; }).join('')}
 ${card('History', `${all.length} ${all.length === 1 ? 'period' : 'periods'}`, [...all].reverse().slice(0, 24).map((p, i, list) => `<button class="row" data-a="jump" data-v="${iso(p.s)}">${p.s.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })}<span>${p.e ? diff(p.e, p.s) + 1 + ' days' : ''}${i ? `${p.e ? ' · ' : ''}cycle ${diff(list[i - 1].s, p.s)}` : ''}</span></button>`).join(''))}
@@ -171,7 +158,7 @@ ${card('History', `${all.length} ${all.length === 1 ? 'period' : 'periods'}`, [.
     } else if (page === 'cycle') {
       title = 'My cycle';
       const step = (k, t) => `<div class="row">${t}<span class="step" style="background:none;margin:0;padding:0;height:44px;opacity:1"><button data-a="length" data-f="${k}" data-v="-1" aria-label="Less">−</button>${S.her[k]} days<button data-a="length" data-f="${k}" data-v="1" aria-label="More">+</button></span></div>`;
-      inside = `<div class="card">${this.toggle('learns', 'Learn from my dates', S.her.learns)}${step('L', 'Cycle')}${step('P', 'Period')}</div><p class="facts" style="margin:0 6px">Changing a number yourself switches learning off. Cycles from 20 to 90 days work.</p>`;
+      inside = `<div class="card">${this.toggle('learns', 'Learn from my dates', S.her.learns)}${step('L', 'Cycle')}${step('P', 'Period')}</div><div class="card">${this.toggle('guess', 'Mood estimates', S.guess !== false)}</div><p class="facts" style="margin:0 6px 12px">Worked out on this phone from your own entries, and only shown if they are better than a simple guess. Nobody else ever gets them.</p><p class="facts" style="margin:0 6px">Changing a number yourself switches learning off. Cycles from 20 to 90 days work.</p>`;
     } else if (page === 'pregnancy') {
       title = 'Pregnancy';
       inside = expecting() ? `<div class="card"><label class="row">Due date<input type="date" name="due" value="${iso(S.her.due)}"></label>${S.partner && agreed('sharing') ? this.toggle('share-baby', `Tell ${esc(S.partner)}`, S.her.shares) : ''}</div><p class="facts" style="margin:0 6px 12px">Nobody hears about a pregnancy from Yules until you switch it on.</p><button class="pill" data-a="end-baby">Go back to my cycle</button><p class="facts" style="margin:10px 6px">Whatever the reason, your entries stay. Pip will simply follow your cycle again.</p>`

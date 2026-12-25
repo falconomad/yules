@@ -1,7 +1,7 @@
 'use strict';
 // What is on screen, and what every button does.
 
-const S = { her: null, him: null, days: {}, partner: null, seen: null, consent: null, code: null, cheeky: true, week: [], done: null, quiet: null, lock: false, units: null, theme: 'mood', his: { on: true, at: '09:00' }, outbox: [] };
+const S = { her: null, him: null, days: {}, partner: null, seen: null, consent: null, code: null, cheeky: true, week: [], done: null, quiet: null, guess: null, lock: false, units: null, theme: 'mood', his: { on: true, at: '09:00' }, outbox: [] };
 
 /* ---- Days ---- */
 const iso = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
@@ -9,7 +9,6 @@ const day = text => midnight(text + 'T12:00');
 const short = d => d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
 /** Today's own words from her, if there are any. */
 const logged = () => S.days[iso(today())]?.mood ? S.days[iso(today())] : null;
-const mood = () => logged()?.mood || (expecting() ? null : expected(dayNow(), S.her.L, S.her.P));
 const message = () => S.week.find(d => d.day === iso(today()))?.text || '';
 
 /* ---- What the phone needs to know for its notifications and widgets ----
@@ -29,7 +28,7 @@ function plan() {
       if (r.pms.on) add(plus(d, -7), 'Tender days may be ahead. Stock up on snacks and patience.');
       if (r.fertile.on) add(plus(newest(), S.her.L - 20), 'Your estimated fertile days start around now.');
     }
-    return { role: 'her', name: S.her.name, ...clock(r.morning.at), morning: r.morning.on, ...discreet(), sign: '', days: S.week.map(d => { const e = S.days[d.day], n = diff(day(d.day), newest()) + 1; return { day: d.day, text: d.text, mood: e?.sym?.includes('flirty') ? 'flirty' : e?.mood || (expecting() ? null : expected(n, S.her.L, S.her.P)) }; }), extra, daily: r.pill.on ? [{ id: 'pill', ...clock(r.pill.at), text: 'Time for your pill.' }] : [] };
+    return { role: 'her', name: S.her.name, ...clock(r.morning.at), morning: r.morning.on, ...discreet(), sign: '', days: S.week.map(d => { const e = S.days[d.day]; return { day: d.day, text: d.text, mood: e?.sym?.includes('flirty') ? 'flirty' : e?.mood || null }; }), extra, daily: r.pill.on ? [{ id: 'pill', ...clock(r.pill.at), text: 'Time for your pill.' }] : [] };
   }
   if (S.him) return { role: 'him', name: S.him.name, ...clock(S.his.at), morning: S.his.on, ...discreet(), sign: S.him.sign, days: S.week.map(d => ({ day: d.day, text: d.text, mood: d.day === iso(today()) ? S.him.look : null })), extra: [], daily: [] };
   return null;
@@ -64,10 +63,7 @@ function apply(c) {
   }
   if (c.do === 'unperiod') S.her.periods = S.her.periods.filter(p => iso(p.s) !== c.start);
   if (c.do !== 'log' && S.her.learns) {
-    // The same rule as `learn` in the database.
-    const all = S.her.periods, mean = list => Math.round(list.reduce((a, b) => a + b, 0) / list.length), gaps = all.slice(1).map((p, i) => diff(p.s, all[i].s)).filter(n => n >= 20 && n <= 90).slice(-6), flows = all.filter(p => p.e).map(p => diff(p.e, p.s) + 1).slice(-6);
-    if (gaps.length) S.her.L = mean(gaps);
-    if (flows.length) S.her.P = mean(flows);
+    Object.assign(S.her, Core.lengths(facts().periods, S.her.L, S.her.P));
   }
 }
 /** When to try again by itself. The pauses grow, so an ill server isn't kept busy. */
@@ -169,7 +165,7 @@ class App extends Tracker {
   /** Shows what was known last time at once, then asks the server. */
   async start() {
     const his = await load('his');
-    [api.session, S.token, S.done, S.quiet, S.lock, S.units, S.asked, S.outbox] = await Promise.all(['session', 'token', 'done', 'quiet', 'lock', 'units', 'asked', 'outbox'].map(load));
+    [api.session, S.token, S.done, S.quiet, S.lock, S.units, S.asked, S.outbox, S.guess] = await Promise.all(['session', 'token', 'done', 'quiet', 'lock', 'units', 'asked', 'outbox', 'guess'].map(load));
     S.outbox = (S.outbox || []).filter(c => c.who === api.session?.id);
     S.marks = () => this.marks();
     if (api.session) await renewBox();
@@ -225,6 +221,7 @@ class App extends Tracker {
   draw() {
     const v = this.view, legal = '<p class="facts center" style="font-size:13px"><button class="quiet" type="button" data-a="legal" data-v="privacy">Privacy policy</button> · <button class="quiet" type="button" data-a="legal" data-v="terms">Terms</button></p>', gap = '<div class="gap"></div>', back = '<div class="top"><button class="quiet" data-a="back">Back</button></div>', err = '<p class="err" role="alert"></p>';
     this.shownDay = iso(today());
+    learned = null;
     if (v === 'her') return this.her();
     if (v === 'him') return this.him();
     if (v === 'feel') return this.feel();
@@ -307,9 +304,9 @@ class App extends Tracker {
     this.sheet(`<h1>Has it started?</h1><p class="lead">${late > 0 ? `It was due ${late === 1 ? 'yesterday' : late + ' days ago'}. A few days either way is normal.` : late === 0 ? 'Yules expected it today.' : `Yules expects it around ${around()}.`}</p><div class="stackb"><button class="pill main" data-a="yes">Yes, today</button><button class="pill" data-a="other">Yes, another day</button><button class="quiet" data-a="notyet">Not yet</button></div>`, 'Has your period started?');
   }
   feel() {
-    const l = logged(), old = S.days[iso(today())], f = this.f ??= { mood: mood() || 'calm', sym: (this.f0 = old ? [...old.sym] : []).slice() }, m = MOODS[f.sym.includes('flirty') ? 'flirty' : f.mood], few = ['cramps', 'bloating', 'headache', 'fatigue', 'flirty'];
+    const l = logged(), old = S.days[iso(today())], f = this.f ??= { mood: l?.mood || null, sym: (this.f0 = old ? [...old.sym] : []).slice() }, m = MOODS[f.sym.includes('flirty') ? 'flirty' : f.mood] || HELLO, few = ['cramps', 'bloating', 'headache', 'fatigue', 'flirty'];
     this.wear(m);
-    this.html(`<div class="top"><button class="quiet" data-a="home">Back</button></div><div class="gap"></div><div class="body center"><p class="facts">How do you really feel?</p>${word(m.name)}<div class="trio">${PICK.map(k => `<button class="chip" data-a="mood" data-v="${k}" aria-pressed="${k === f.mood}">${MOODS[k].name}</button>`).join('')}</div><div class="chips">${few.map(k => `<button class="chip" data-a="sym" data-v="${k}" aria-pressed="${f.sym.includes(k)}">${SYM[k][0]}</button>`).join('')}<button class="chip" data-a="more-today">More…</button></div><p class="facts sees" style="margin:0 0 10px">${heSees(f)}</p><button class="pill main" data-a="save">${sees('mood') ? 'Save and tell ' + esc(S.partner) : 'Save for today'}</button>${l ? '<button class="quiet" data-a="forecast">Use the forecast again</button>' : ''}</div>`);
+    this.html(`<div class="top"><button class="quiet" data-a="home">Back</button></div><div class="gap"></div><div class="body center"><p class="facts">How do you feel?</p>${word(m === HELLO ? 'Today' : m.name)}<div class="trio">${PICK.map(k => `<button class="chip" data-a="mood" data-v="${k}" aria-pressed="${k === f.mood}">${MOODS[k].name}</button>`).join('')}</div><div class="chips">${few.map(k => `<button class="chip" data-a="sym" data-v="${k}" aria-pressed="${f.sym.includes(k)}">${SYM[k][0]}</button>`).join('')}<button class="chip" data-a="more-today">More…</button></div><p class="facts sees" style="margin:0 0 10px">${heSees(f)}</p><button class="pill main" data-a="save">${sees('mood') ? 'Save and tell ' + esc(S.partner) : 'Save for today'}</button>${l ? '<button class="quiet" data-a="forecast">Take my mood back</button>' : ''}</div>`);
     this.stage();
   }
 
@@ -517,6 +514,7 @@ class App extends Tracker {
       case 'mood': this.f.mood = v; this.f.sym = this.f.sym.filter(x => x !== 'flirty'); return this.draw();
       case 'sym': { const s = this.f.sym, i = s.indexOf(v); i < 0 ? s.push(v) : s.splice(i, 1); b.setAttribute('aria-pressed', i < 0); this.showSees(this.f); if (v === 'flirty') { if (i < 0) this.f.mood = 'happy'; this.draw(); } return; }
       case 'save':
+        if (!this.f.mood && !this.f.sym.length && !this.f0.length) return this.tell('Hm', 'Choose how you feel first.');
         return this.run(b, async () => {
           const synced = await this.change({ do: 'log', day: iso(today()), entry: { ...EMPTY(), ...S.days[iso(today())], ...this.f }, base: { ...S.days[iso(today())], sym: this.f0 } });
           this.day = null; this.go('her'); this.kv += 8; buzz('success');
@@ -563,6 +561,7 @@ class App extends Tracker {
       case 'page': this.page = v || null; return this.draw();
       case 'sure': return this.sure();
       case 'theme': return this.run(b, async () => { await this.set({ theme: v }); this.draw(); });
+      case 'guess': S.guess = S.guess === false; save('guess', S.guess); return this.draw();
       case 'units': S.units = imperial() ? null : 'imperial'; save('units', S.units); return this.draw();
       case 'remind': return this.run(b, async () => { const r = reminders()[v]; await this.set({ reminders: { ...S.her.rem, [v]: { ...r, on: !r.on } } }); if (!r.on) native('askNotifications'); this.draw(); });
       case 'ahead': return this.run(b, async () => { const r = reminders().period; await this.set({ reminders: { ...S.her.rem, period: { ...r, days: Math.max(0, Math.min(7, r.days + +v)) } } }); this.draw(); });

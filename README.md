@@ -7,7 +7,7 @@ A cycle app for couples. She enters one date and Pip acts out the mood of every 
 | `web/` | The screens and the characters. Both apps use this same folder. |
 | `ios/` | iPhone app and widget. Open `ios/Yules.xcodeproj` in Xcode. |
 | `app/` | Android app and widget. Open this whole folder in Android Studio. |
-| `supabase/migrations/` | The database, step by step. All of it is live, except `consent_and_sharing`: see below. |
+| `supabase/migrations/` | The database, step by step. All of it is live, except the last two: see below. |
 | `supabase/functions/tell-partner/` | Tells his phone at once when she says how she feels. Already live. |
 | `design/` | The approved prototype. |
 | `tests/` | Checks for the database, the page and the syncing of both apps. GitHub runs them for every pull request. |
@@ -30,6 +30,7 @@ A cycle app for couples. She enters one date and Pip acts out the mood of every 
 
 ## How it fits together
 - `web/engine.js`: characters, outfits, movements, tricks. The drawing itself is the shader in `web/index.html`.
+- `web/core.js`: the rules. Cycle lengths, what a day is, and estimated moods. It knows no screen and no server, and nothing from it may reach him.
 - `web/tracker.js`: calendar, diary, insights, pregnancy, reminders, settings.
 - `web/screens.js`: what is on screen and what every button does.
 - `web/api.js`: the only file that talks to the phone (`native`) and to Supabase (`api`).
@@ -39,6 +40,11 @@ A cycle app for couples. She enters one date and Pip acts out the mood of every 
 - Apps from before this still work: the database notes the time of their changes by itself.
 - The daily messages live in the table `messages`. Change them there and no app update is needed.
 - If Pip or Bo change their look, the pictures for widgets and notifications have to be made again (`ios/Shared/Characters.xcassets`, `app/src/main/res/drawable-nodpi`).
+
+## Estimated moods
+- There is no fixed rule like "tired at the start". Yules counts how she felt at a similar point of earlier cycles, and newer entries count more.
+- It looks back and checks whether such estimates would have been right more often than always naming her usual mood. Only then it shows any, always as a question and with the reason. Before that: "How are you today?"
+- That needs at least 20 entries and usually half a year or more. With invented people who have no pattern, it wrongly saw one in up to 7 of 100. `tests/web/core.test.mjs` watches over this.
 
 ## Widgets
 - iPhone: `ios/YulesWidgets/LiveCharacter.swift` explains how they move (the method of [k]Weather: clocks with special fonts work as shutters). Android: `res/drawable/move_*.xml`.
@@ -57,8 +63,8 @@ A cycle app for couples. She enters one date and Pip acts out the mood of every 
 - Notifications on both phones only say that there is something new, until the person switches "Hide text in notifications" off. Widgets keep their words unless the person switches it on.
 - Logins are in the iPhone's keychain, and in private app storage on Android. Neither is backed up.
 
-## Put `consent_and_sharing` live
-Do this right before the new app is installed on her phone, not earlier. From then on he gets only neutral ideas until she has agreed in the new app, and the old app can't ask her. The new app doesn't work without it.
+## Put `consent_and_sharing` and `no_estimates_on_the_server` live
+Do this, in this order, right before the new app is installed on her phone, not earlier. From then on he gets only neutral ideas until she has agreed in the new app, and the old app can't ask her. The new app doesn't work without the first one.
 
 ## Turn on the forgotten password
 Yules asks for a code, but Supabase only sends a link by default.

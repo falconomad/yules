@@ -132,14 +132,16 @@ class Phone{
  get wide(){return this.el.clientWidth>this.el.clientHeight||this.el.clientWidth>=700}
 
  pick(n){const L=S.her.L;n=Math.max(1,Math.min(L,n));if(n===this.day)return;this.day=n;buzz('tick');this.cyc()}
- energy(d){const L=S.her.L,x=(d-1)/(L-1),b=(c,w)=>Math.exp(-(((x-c)/w)**2)),o=(L-15)/(L-1);return .08+.86*b(o,.2)+.38*b(o+.26,.13)}
- cyc(){const{L,P}=S.her,n=this.day,real=dayNow(),now=Math.min(L,real),is=n===now,u=this.ui,l=is&&logged(),md=l?(l.sym.includes('flirty')?'flirty':l.mood):is?mood():expected(n,L,P),m=MOODS[md],[,ink,acc]=THEMES[S.theme]||(m||HELLO).her,date=plus(today(),n-now),late=diff(today(),due()),left=-late;
+ /** Only a line to slide along. It says nothing about any day. */
+ arc(d){return .2+.55*Math.sin(Math.PI*(d-1)/(S.her.L-1))}
+ cyc(){const{L,P}=S.her,n=this.day,real=dayNow(),now=Math.min(L,real),is=n===now,u=this.ui,date=plus(today(),n-now),e=S.days[iso(date)],l=e?.mood?e:null,g=l||(is&&real>L)?null:guess(date),md=l?(l.sym.includes('flirty')?'flirty':l.mood):null,m=MOODS[md],[,ink,acc]=THEMES[S.theme]||(m||HELLO).her,late=diff(today(),due()),left=-late;
+  // Pip only dresses for what she said herself. An estimate is always a question, with its reason.
   this.wear(m||HELLO,1);
-  const b=$('.now',u);b.textContent=is?`Today  ·  Day ${real}`:`${fmt(date)}  ·  Day ${n}  ·  Back`;b.setAttribute('aria-label',is?`Today, day ${real}`:'Back to today');b.classList.toggle('off',!is);
-  const wd=m?m.name:'Not sure';if(this.wd!==wd||!$('.word i',u)){this.wd=wd;$('.word',u).outerHTML=word(wd)}$('.quip',u).textContent=!m?'Record your last period to go on.':l?'You said so.':m.q;
-  $('.facts',u).textContent=!is?'Expected mood for this day':late>0?`${late} ${late===1?'day':'days'} late  ·  Expected ${around()}`:left===0?'Period expected today':`${left} ${left===1?'day':'days'} to go  ·  Period around ${around()}`;
+  const b=$('.now',u);b.textContent=is?m||g?`Today  ·  Day ${real}`:'Today':`${fmt(date)}  ·  Day ${n}  ·  Back`;b.setAttribute('aria-label',is?`Today, day ${real}`:'Back to today');b.classList.toggle('off',!is);
+  const wd=m?m.name:g?MOODS[g.mood].name+'?':'Day '+(is?real:n);if(this.wd!==wd||!$('.word i',u)){this.wd=wd;$('.word',u).outerHTML=word(wd)}$('.quip',u).textContent=l?(is?'You said so.':'You said so that day.'):g?because(g):is?'How are you today?':'';
+  $('.facts',u).textContent=!is?(l?'':g?'An estimate from your own entries':KIND[kindOf(date).kind]):late>leeway()?`${late} days late  ·  Expected ${around()}`:late>=-leeway()?`Period may start any day  ·  ${around()}`:`About ${left} days to go  ·  Period around ${around()}`;
   const usual=common(kindOf(date));$('.common',u).textContent=usual.length?'Common around now: '+usual.map(x=>SYM[x][0].toLowerCase()).join(', '):'';
-  const w=$('.wrong',u);w.textContent=!is?'Open this day':l?'Change how I feel':'Not how you feel?';
-  const c=$('.curve',u),W=c.clientWidth||340,H=c.clientHeight||88,X=d=>8+(d-1)/(L-1)*(W-16),Z={energetic:d=>sin(d*7)*3.5,irritated:d=>((d*2.2)%1-.5)*9,calm:d=>sin(d*1.1)*2,flirty:d=>sin(d*2.4)*3}[md]||(()=>0),Y=d=>H-14-this.energy(d)*(H-30)+Z(d);let p='';for(let d=1;d<=L;d+=.25)p+=(p?'L':'M')+X(d).toFixed(1)+' '+Y(d).toFixed(1);
-  c.setAttribute('aria-valuenow',n);c.setAttribute('aria-valuetext',`Day ${n}, ${m?m.name:'not sure'}`);c.innerHTML=`<path d="${p}" fill="none" stroke="${acc}" stroke-opacity=".28" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/><path d="M${X(1)} ${H-3}H${X(P)}" stroke="${acc}" stroke-width="5" stroke-linecap="round"/><circle cx="${X(now)}" cy="${Y(now)}" r="5" fill="${acc}"/><g transform="translate(${X(n)} ${Y(n)})"><circle r="15" fill="#fff"/><path d="M0 8.500C-14-1-7-10.500 0-4.500C7-10.500 14-1 0 8.500" fill="${acc}"/></g>`}
+  const w=$('.wrong',u);w.textContent=!is?'Open this day':l?'Change how I feel':'Say how I feel';
+  const c=$('.curve',u),W=c.clientWidth||340,H=c.clientHeight||88,X=d=>8+(d-1)/(L-1)*(W-16),Z={energetic:d=>sin(d*7)*3.5,irritated:d=>((d*2.2)%1-.5)*9,calm:d=>sin(d*1.1)*2,flirty:d=>sin(d*2.4)*3}[md]||(()=>0),Y=d=>H-14-this.arc(d)*(H-30)+Z(d);let p='';for(let d=1;d<=L;d+=.25)p+=(p?'L':'M')+X(d).toFixed(1)+' '+Y(d).toFixed(1);
+  c.setAttribute('aria-valuenow',n);c.setAttribute('aria-valuetext',`Day ${n}, ${m?m.name:g?'maybe '+MOODS[g.mood].name:'nothing written down'}`);c.innerHTML=`<path d="${p}" fill="none" stroke="${acc}" stroke-opacity=".28" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/><path d="M${X(1)} ${H-3}H${X(P)}" stroke="${acc}" stroke-width="5" stroke-linecap="round"/><circle cx="${X(now)}" cy="${Y(now)}" r="5" fill="${acc}"/><g transform="translate(${X(n)} ${Y(n)})"><circle r="15" fill="#fff"/><path d="M0 8.500C-14-1-7-10.500 0-4.500C7-10.500 14-1 0 8.500" fill="${acc}"/></g>`}
 }
