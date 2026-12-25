@@ -7,7 +7,7 @@ A cycle app for couples. She enters one date and Pip acts out the mood of every 
 | `web/` | The screens and the characters. Both apps use this same folder. |
 | `ios/` | iPhone app and widget. Open `ios/Yules.xcodeproj` in Xcode. |
 | `app/` | Android app and widget. Open this whole folder in Android Studio. |
-| `supabase/migrations/` | The database, step by step. Live up to `20261222140531_instant_news.sql`. `20261225160000_only_what_she_reports.sql` waits for a check and a backup. |
+| `supabase/migrations/` | The database, step by step. All of it is already live. |
 | `supabase/functions/tell-partner/` | Tells his phone at once when she says how she feels. Already live. |
 | `design/` | The approved prototype. |
 | `tests/` | Checks for the database and the page. GitHub runs them for every pull request. |
@@ -25,7 +25,7 @@ A cycle app for couples. She enters one date and Pip acts out the mood of every 
 - `tests/db/run.sh` builds the database from the migrations in a throwaway Postgres (15 or newer) and tests it. It never touches the live project.
 - `node --test tests/web/*.test.mjs` tests the page.
 - `gradle :app:assembleDebug` with Gradle 8.7 builds the Android app. The project has no `gradlew`.
-- GitHub also builds the iPhone app, but only when a pull request changes something that app uses, because Mac time there counts ten times against the free minutes.
+- GitHub also builds the iPhone app, but only when a pull request changes something that app uses, because Macs there are slow to get.
 
 ## How it fits together
 - `web/engine.js`: characters, outfits, movements, tricks. The drawing itself is the shader in `web/index.html`.

@@ -1,5 +1,5 @@
 name: iPhone build
-# Mac time counts ten times against the free minutes, so this only runs when something the iPhone app uses has changed.
+# Macs are slow to get, and in a private project they use up the free minutes ten times as fast. So this only runs when something the iPhone app uses has changed.
 on:
   workflow_dispatch:
   pull_request:
