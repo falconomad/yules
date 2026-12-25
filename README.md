@@ -58,10 +58,17 @@ Until this is done, his iPhone only looks for news when iOS allows it, which can
 
 Never put the `.p8` file in this folder or in Git.
 
-If he uses Android: the app looks for news about every 5 to 15 minutes, less often while the phone sleeps. Instant delivery there needs a Firebase project and a small addition to the app. The server side is ready (`FCM_SERVICE_ACCOUNT`).
+## Turn on instant messages to his Android phone
+Until this is done, his Android phone looks for news about every 5 to 15 minutes, less often while it sleeps. It needs a free Firebase project.
+1. console.firebase.google.com: **Create a project**, name it Yules. Google Analytics isn't needed, switch it off.
+2. On the project's front page choose the Android symbol. Package name `com.yules.app`, then **Register app**. Download `google-services.json` and put it in the folder `app/`. Skip the remaining steps, they are already in the code.
+3. In Firebase: the gear, **Project settings**, **Service accounts**, **Generate new private key**. A second JSON file is downloaded.
+4. Supabase, project yules, Edge Functions, Secrets. Add `FCM_SERVICE_ACCOUNT` with everything in that second file. Then delete the file from your computer.
+5. Build the app again, install it on his phone and open it once.
+
+Git ignores both files. The second one is a real key: never put it in this folder or in a chat. His phone gets its Firebase address only after he has joined, and gives it up when he leaves. Her phone never gets one. What travels through Google is the same as through Apple: only that there is something new, or the message itself once he has switched "Hide text in notifications" off.
 
 ## Not built yet
-- Instant messages to an Android partner, see above.
 - Resetting a forgotten password.
 - Other languages, and pill packs with a pause week.
 - Before publishing in Google Play: raise `compileSdk` and `targetSdk` to what Play asks for then, and check the page under the status bar.
