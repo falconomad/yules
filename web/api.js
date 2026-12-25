@@ -55,6 +55,8 @@ const api = {
       invalid_credentials: 'That email and password don’t match.',
       email_not_confirmed: 'Open the link in the email we sent you, then sign in.',
       user_already_exists: 'You already have an account. Sign in instead.',
+      otp_expired: 'That code is wrong or too old. You can ask for a new one.',
+      same_password: 'That is your old password. Choose a new one.',
       weak_password: 'Choose a longer password, at least 8 characters.',
       email_address_invalid: 'That email address doesn’t look right.',
       validation_failed: 'That email address doesn’t look right.',
@@ -76,6 +78,17 @@ const api = {
     return true;
   },
   async signIn(email, password) { await this.keep(await this.send('/auth/v1/token?grant_type=password', { method: 'POST', body: { email, password } })); },
+  /** Sends an email with a code, if there is an account. Yules never says whether there is one. */
+  forgot(email) { return this.send('/auth/v1/recover', { method: 'POST', body: { email } }); },
+  /** The code works once. If only the new password is refused, the second try goes on from there. */
+  async reset(email, code, password) {
+    if (this.proof?.email !== email) this.proof = { email, answer: await this.send('/auth/v1/verify', { method: 'POST', body: { type: 'recovery', email, token: code } }) };
+    const { answer } = this.proof, token = answer.access_token;
+    await this.send('/auth/v1/user', { method: 'PUT', body: { password }, token });
+    this.proof = null;
+    await this.keep(answer);
+    this.send('/auth/v1/logout?scope=others', { method: 'POST', token }).catch(() => {}); // whoever knew the old one is out
+  },
   async signOut() {
     const token = await this.token().catch(() => null);
     await this.keep(null);

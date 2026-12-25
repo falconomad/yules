@@ -7,7 +7,7 @@ A cycle app for couples. She enters one date and Pip acts out the mood of every 
 | `web/` | The screens and the characters. Both apps use this same folder. |
 | `ios/` | iPhone app and widget. Open `ios/Yules.xcodeproj` in Xcode. |
 | `app/` | Android app and widget. Open this whole folder in Android Studio. |
-| `supabase/migrations/` | The database, step by step. All of it is already live. |
+| `supabase/migrations/` | The database, step by step. All of it is live, except `consent_and_sharing`: see below. |
 | `supabase/functions/tell-partner/` | Tells his phone at once when she says how she feels. Already live. |
 | `design/` | The approved prototype. |
 | `tests/` | Checks for the database, the page and the syncing of both apps. GitHub runs them for every pull request. |
@@ -51,8 +51,19 @@ A cycle app for couples. She enters one date and Pip acts out the mood of every 
 - He has no account. His phone holds a long random key, and the database only stores its hash. `partner_view` gives him the mood and symptoms she reported for today, one finished message, and a pregnancy only if she shares it.
 - Nothing worked out from her cycle may reach him, not even as an estimate. If she says nothing, his answer is the same on every day of her cycle and during a pregnancy she hasn't shared. His message is then a neutral one (mood `quiet`), chosen by the date only.
 - The symptoms she shares can still hint at her cycle, for example cramps every month.
+- He sees nothing before she has agreed, and then only what she picked: her mood is proposed, everything else starts switched off. In the database everything on its way to him passes through `shown_to_him`. A pause, a "no" and something she keeps back all look like a day without an entry.
+- What she agreed to is kept in the table `consents`, with date and version. The texts are in `web/legal.js`. If the meaning of a text changes, change its version there too, and Yules asks her again. The texts are drafts until a specialist has reviewed them, and the address of whoever is responsible is still missing.
+- His key is replaced about every 30 days, and stops working after 90 days without use. Once he is removed or leaves, sharing needs a new yes.
 - Notifications on both phones only say that there is something new, until the person switches "Hide text in notifications" off. Widgets keep their words unless the person switches it on.
 - Logins are in the iPhone's keychain, and in private app storage on Android. Neither is backed up.
+
+## Put `consent_and_sharing` live
+Do this right before the new app is installed on her phone, not earlier. From then on he gets only neutral ideas until she has agreed in the new app, and the old app can't ask her. The new app doesn't work without it.
+
+## Turn on the forgotten password
+Yules asks for a code, but Supabase only sends a link by default.
+1. Supabase, project yules, Authentication, Emails, **Reset password**. Put `Your code for Yules: {{ .Token }}` into the text and save.
+2. Supabase's own email service is only for trying things out: it sends a few emails an hour, and possibly only to members of your Supabase team. Before other people use Yules, add your own email service under Authentication, SMTP settings.
 
 ## Turn on instant messages to his iPhone
 Until this is done, his iPhone only looks for news when iOS allows it, which can take hours. It needs a paid Apple Developer account.
@@ -73,6 +84,5 @@ Until this is done, his Android phone looks for news about every 5 to 15 minutes
 Git ignores both files. The second one is a real key: never put it in this folder or in a chat. His phone gets its Firebase address only after he has joined, and gives it up when he leaves. Her phone never gets one. What travels through Google is the same as through Apple: only that there is something new, or the message itself once he has switched "Hide text in notifications" off.
 
 ## Not built yet
-- Resetting a forgotten password.
 - Other languages, and pill packs with a pause week.
 - Before publishing in Google Play: raise `compileSdk` and `targetSdk` to what Play asks for then, and check the page under the status bar.

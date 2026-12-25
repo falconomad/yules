@@ -61,12 +61,31 @@ const syncText = () => refused().length ? `${refused().length} not saved` : wait
 const FIELD = { mood: 'mood', symptoms: 'body', flow: 'flow', intimacy: 'intimacy', pill: 'pill', mucus: 'discharge', weight: 'weight', temperature: 'temperature', note: 'note' };
 const inWords = c => c.do === 'log' ? `${fmt(day(c.day))}: ${Object.keys(c.set).map(k => FIELD[k]).join(', ')}` : `${c.do === 'unperiod' ? 'Period removed' : c.end ? 'Period ended' : 'Period started'}: ${fmt(day(c.end || c.start))}`;
 
+/* ---- What she agreed to, and what he may see. The database decides; this only says the same in words. ---- */
+/** Has she answered the text as it is now? */
+const answered = what => S.consent?.[what]?.version === VERSION[what];
+const agreed = what => answered(what) && S.consent[what].given;
+/** `k`: "mood", or something under Body. */
+const sees = k => !!S.partner && agreed('sharing') && !S.her.paused && (S.her.sees || []).includes(k);
+function heSees(e) {
+  if (!S.partner) return '';
+  const p = esc(S.partner), all = [e.mood && sees('mood') && MOODS[e.mood].name, ...e.sym.filter(sees).map(k => SYM[k][0])].filter(Boolean);
+  return !agreed('sharing') ? `${p} sees nothing until you choose what to share.` : S.her.paused ? `Sharing is paused. ${p} sees nothing of this.` : all.length ? `${p} sees: ${all.join(', ')}.` : `${p} sees nothing of this.`;
+}
+const ago = at => { const n = diff(today(), midnight(at)); return n <= 0 ? 'today' : n === 1 ? 'yesterday' : n + ' days ago'; };
+
 class Tracker extends Phone {
   html(x) { this.ui.innerHTML = x; }
   head(title, back) { return `<div class="top">${back ? `<button class="quiet" data-a="${back}">Back</button>` : ''}<span>${esc(title)}</span>${back ? '<span style="width:36px"></span>' : `${S.her ? `<button class="quiet wait" data-a="syncing"${S.outbox.length ? '' : ' hidden'}>${syncText()}</button>` : ''}<button class="quiet" data-a="settings">Settings</button>`}</div>`; }
   tabs() { return `<nav class="tabs">${[['cycle', 'Today'], ['calendar', 'Calendar'], ['insights', 'Insights'], ['partner', 'Partner']].map(([k, n]) => `<button data-a="tab" data-v="${k}" aria-pressed="${k === this.tab}">${n}</button>`).join('')}</nav>`; }
   chips(field, all, value) { return `<div class="opts">${Object.entries(all).map(([k, n]) => `<button class="chip" data-a="set" data-f="${field}" data-v="${k}" aria-pressed="${value === k}">${n}</button>`).join('')}</div>`; }
   toggle(action, name, on, note = '') { return `<button class="row" role="switch" aria-checked="${!!on}" data-a="${action}">${name}${note}<i class="sw"></i></button>`; }
+
+  /** One switch for everything he could see. */
+  choices(action, on) {
+    const line = (k, t) => this.toggle(action, t, on(k)).replace(`data-a="${action}"`, `data-a="${action}" data-v="${k}"`);
+    return `<div class="card">${line('mood', 'My mood today')}</div><div class="card"><h2>Body, today</h2>${Object.entries(SYM).map(([k, x]) => line(k, x[0])).join('')}</div>${expecting() ? `<div class="card">${line('pregnancy', 'My pregnancy')}</div>` : ''}<p class="facts" style="margin:0 6px 12px">He never sees your dates, estimates, flow, intimacy, discharge, pill, weight, temperature or notes. What you share can still hint at your cycle, for example cramps every month.</p>`;
+  }
 
   /* ---- Calendar ---- */
   calendar() {
@@ -96,7 +115,7 @@ class Tracker extends Phone {
     const num = (what, name) => `<label>${name} (${unit(what)})<input name="${what}" inputmode="decimal" autocomplete="off" value="${shown(what, e[what])}"></label>`;
     this.html(`${this.head(isToday ? 'Today' : fmt(d), 'close-day')}<div class="gap small"></div><div class="body long"><div class="card"><h2>Mood</h2><div class="opts">${PICK.map(k => `<button class="chip" data-a="set" data-f="mood" data-v="${k}" aria-pressed="${e.mood === k}">${MOODS[k].name}</button>`).join('')}</div></div>
 <div class="card"><h2>Body</h2><div class="opts">${Object.entries(SYM).filter(([k]) => k !== 'flirty' || isToday).map(([k, x]) => `<button class="chip" data-a="body" data-v="${k}" aria-pressed="${e.sym.includes(k)}">${x[0]}</button>`).join('')}</div></div>
-<p class="facts" style="margin:4px 6px 8px">${S.partner ? `${esc(S.partner)} sees today’s mood and body. Everything below is only for you.` : 'Everything below always stays with you, even if you add a partner.'}</p>
+<p class="facts" style="margin:4px 6px 8px">${S.partner && isToday ? `<span class="sees">${heSees(e)}</span> ` : ''}Everything below always stays with you${S.partner ? '' : ', even if you add a partner'}.</p>
 <div class="card"><h2>Flow</h2>${this.chips('flow', FLOW, e.flow)}</div><div class="card"><h2>Intimacy</h2>${this.chips('intimacy', LOVE, e.intimacy)}</div><div class="card"><h2>Discharge</h2>${this.chips('mucus', MUCUS, e.mucus)}</div>
 <div class="card">${this.toggle('pill', 'Pill taken', e.pill)}</div><div class="card two2">${num('weight', 'Weight')}${num('temperature', 'Temperature')}</div><div class="card"><h2>Note</h2><textarea name="note" maxlength="2000" aria-label="Note" placeholder="Anything you want to remember">${esc(e.note || '')}</textarea></div></div><div class="foot" style="padding-top:8px"><button class="pill main" data-a="save-day">Save</button></div>`);
     const body = $('.body', this.ui);
@@ -155,7 +174,7 @@ ${card('History', `${all.length} ${all.length === 1 ? 'period' : 'periods'}`, [.
       inside = `<div class="card">${this.toggle('learns', 'Learn from my dates', S.her.learns)}${step('L', 'Cycle')}${step('P', 'Period')}</div><p class="facts" style="margin:0 6px">Changing a number yourself switches learning off. Cycles from 20 to 90 days work.</p>`;
     } else if (page === 'pregnancy') {
       title = 'Pregnancy';
-      inside = expecting() ? `<div class="card"><label class="row">Due date<input type="date" name="due" value="${iso(S.her.due)}"></label>${this.toggle('share-baby', S.partner ? `Tell ${esc(S.partner)}` : 'Tell my partner', S.her.shares)}</div><p class="facts" style="margin:0 6px 12px">Until you switch this on, his phone shows nothing about a pregnancy.</p><button class="pill" data-a="end-baby">Go back to my cycle</button><p class="facts" style="margin:10px 6px">Whatever the reason, your entries stay. Pip will simply follow your cycle again.</p>`
+      inside = expecting() ? `<div class="card"><label class="row">Due date<input type="date" name="due" value="${iso(S.her.due)}"></label>${S.partner && agreed('sharing') ? this.toggle('share-baby', `Tell ${esc(S.partner)}`, S.her.shares) : ''}</div><p class="facts" style="margin:0 6px 12px">Nobody hears about a pregnancy from Yules until you switch it on.</p><button class="pill" data-a="end-baby">Go back to my cycle</button><p class="facts" style="margin:10px 6px">Whatever the reason, your entries stay. Pip will simply follow your cycle again.</p>`
         : `<div class="card"><p>Yules counts the weeks to your due date and pauses all period and fertility estimates.</p><label class="row" style="margin-top:8px">Due date<input type="date" name="due" value="${this.dueDraft || iso(plus(newest(), 280))}"></label></div><p class="facts" style="margin:0 6px 12px">Suggested from your last period. Your doctor’s date is better.</p>${'<p class="err" role="alert"></p>'}<button class="pill main" data-a="start-baby">Start counting</button>`;
     } else if (page === 'sync') {
       title = 'Syncing';
@@ -163,13 +182,20 @@ ${card('History', `${all.length} ${all.length === 1 ? 'period' : 'periods'}`, [.
       inside = `${bad.length ? `<div class="card"><h2>Not saved online</h2><p>Your account didn’t accept ${bad.length === 1 ? 'this' : 'these'}. Nothing is deleted until you say so.</p>${bad.map(c => `<div class="row">${esc(inWords(c))}</div><div class="opts"><button class="chip" data-a="retry" data-v="${c.id}">Try again</button><button class="chip" data-a="discard" data-v="${c.id}">Delete</button></div>`).join('')}</div>` : ''}
 ${late.length ? `<div class="card"><h2>Waiting<small>${entries(late.length)}</small></h2>${late.map(c => `<div class="row">${esc(inWords(c))}</div>`).join('')}</div><p class="facts" style="margin:0 6px 12px">Safe on this phone. Yules keeps trying, also while it’s closed.</p><button class="pill main" data-a="send-now">Send now</button>` : ''}
 ${S.outbox.length ? '' : '<div class="card"><p>Everything is saved in your account.</p></div>'}`;
+    } else if (page === 'sharing') {
+      title = S.partner ? `What ${S.partner} sees` : 'Sharing';
+      inside = `<div class="card">${this.toggle('pause', 'Pause sharing', S.her.paused)}</div><p class="facts" style="margin:0 6px 12px">He isn’t told. For him a pause looks like a day without an entry.</p>${this.choices('see', k => k === 'pregnancy' ? S.her.shares : S.her.sees.includes(k))}`;
+    } else if (page === 'privacy') {
+      title = 'Privacy';
+      const text = (v, t) => `<button class="row" data-a="legal" data-v="${v}">${t}<span>›</span></button>`, yes = what => new Date(S.consent[what].at).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' });
+      inside = `<div class="card">${text('privacy', 'Privacy policy')}${text('terms', 'Terms')}</div><p class="facts" style="margin:0 6px 12px">${agreed('health') ? `On ${yes('health')} you agreed that Yules stores what you write about your health. To take that back, delete your account. Save your data first if you want to keep it.` : ''}</p>${S.partner && agreed('sharing') ? `<p class="facts" style="margin:0 6px 12px">On ${yes('sharing')} you agreed to share with ${esc(S.partner)}. To take that back, pause sharing or remove him under Partner.</p>` : ''}`;
     } else if (page === 'looks') {
       title = 'Colours';
       inside = `<div class="card"><div class="swatches">${[['mood', 'Follow Pip', '#ffb5cb'], ...Object.entries(THEMES).map(([k, t]) => [k, k[0].toUpperCase() + k.slice(1), t[0]])].map(([k, n, c]) => `<button data-a="theme" data-v="${k}" aria-pressed="${(S.theme || 'mood') === k}" style="background:${k === 'mood' ? 'linear-gradient(90deg,#ffb5cb,#eac3f0,#ff94bd)' : c};color:#4a1030">${n}</button>`).join('')}</div></div>`;
     } else if (him) {
-      inside = `<div class="card">${this.toggle('his-morning', 'Mission each morning', S.his.on)}${S.his.on ? `<label class="row">at<input type="time" name="his" value="${S.his.at}"></label>` : ''}${this.toggle('quiet', 'Hide text in notifications', S.quiet !== false)}${this.toggle('lock', 'Lock Yules', S.lock)}</div><div class="card">${plain('sure', 'Leave ' + esc(S.him.name))}</div>`;
+      inside = `<div class="card">${this.toggle('his-morning', 'Mission each morning', S.his.on)}${S.his.on ? `<label class="row">at<input type="time" name="his" value="${S.his.at}"></label>` : ''}${this.toggle('quiet', 'Hide text in notifications', S.quiet !== false)}${this.toggle('lock', 'Lock Yules', S.lock)}</div><div class="card"><button class="row" data-a="legal" data-v="privacy">Privacy policy<span>›</span></button><button class="row" data-a="legal" data-v="terms">Terms<span>›</span></button>${plain('sure', 'Leave ' + esc(S.him.name))}</div>`;
     } else {
-      inside = `<div class="card">${go('reminders', 'Reminders')}${go('cycle', 'My cycle', expecting() ? '' : S.her.L + ' days')}${go('pregnancy', 'Pregnancy', expecting() ? 'week ' + pregnancy().week : '')}${go('looks', 'Colours')}</div><div class="card">${this.toggle('lock', 'Lock Yules', S.lock)}${this.toggle('quiet', 'Hide text in notifications', S.quiet !== false)}<button class="row" data-a="units">Units<span>${imperial() ? 'lb, °F' : 'kg, °C'}</span></button></div><div class="card">${go('sync', 'Syncing', syncText())}${plain('export', 'Save my data')}${plain('out', 'Sign out')}${plain('sure', 'Delete my account')}</div>`;
+      inside = `<div class="card">${go('reminders', 'Reminders')}${go('cycle', 'My cycle', expecting() ? '' : S.her.L + ' days')}${go('pregnancy', 'Pregnancy', expecting() ? 'week ' + pregnancy().week : '')}${go('looks', 'Colours')}</div><div class="card">${this.toggle('lock', 'Lock Yules', S.lock)}${this.toggle('quiet', 'Hide text in notifications', S.quiet !== false)}<button class="row" data-a="units">Units<span>${imperial() ? 'lb, °F' : 'kg, °C'}</span></button></div><div class="card">${S.partner && agreed('sharing') ? go('sharing', `What ${esc(S.partner)} sees`, S.her.paused ? 'paused' : '') : ''}${go('privacy', 'Privacy')}${go('sync', 'Syncing', syncText())}${plain('export', 'Save my data')}${plain('out', 'Sign out')}${plain('sure', 'Delete my account')}</div>`;
     }
     this.html(`${this.head(title, page ? 'page' : 'done')}<div class="gap small"></div><div class="body long">${inside}${page ? '' : `<p class="facts center" style="font-size:13px;margin:4px 8px">Yules has no ads and no trackers. It isn’t a medical device or a contraceptive.</p><p class="facts center" style="font-size:12px;opacity:.55">Pip and Bo: ${this.flat ? `painted (${this.flat})` : '3D'}${this.chip ? ' · ' + esc(this.chip.replace(/^ANGLE \(|\)$/g, '').slice(0, 60)) : ''}</p>`}</div>`);
     const body = $('.body', this.ui);
