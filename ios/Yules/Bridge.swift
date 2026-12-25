@@ -43,20 +43,23 @@ final class Bridge: NSObject, WKScriptMessageHandlerWithReply, WKNavigationDeleg
             Task { replyHandler(await Sync.outbox.token(value as? String), nil) }
             return
         case "plan":
-            let plan = Self.data(value).flatMap { try? JSONDecoder().decode(Plan.self, from: $0) }
+            var plan = Self.data(value).flatMap { try? JSONDecoder().decode(Plan.self, from: $0) }
             // The page asks every few seconds. Only real changes are passed on.
-            let before = Store.plan, old = isWarm ? before : nil
+            let before = Store.plan
+            plan?.held = before?.held
+            let old = isWarm ? before : nil
             isWarm = plan != nil
             Store.plan = plan
+            let fresh = plan
             wearIcon(plan?.isHis == true ? "AppIconBo" : nil)
             Task {
-                if plan?.isHis == true {
+                if fresh?.isHis == true {
                     UIApplication.shared.registerForRemoteNotifications()
                     await Server.register()
                 }
-                guard plan != before else { return }
-                await Courier.schedule(plan)
-                if let old, let plan { await News.tellHim(plan, after: old) }
+                guard fresh != before else { return }
+                await Courier.schedule(fresh)
+                if let old, let fresh { await News.tellHim(fresh, after: old) }
                 WidgetCenter.shared.reloadAllTimelines()
             }
         case "askNotifications":
@@ -71,6 +74,8 @@ final class Bridge: NSObject, WKScriptMessageHandlerWithReply, WKNavigationDeleg
             case "success": success.notificationOccurred(.success)
             default: soft.impactOccurred()
             }
+        case "lock":
+            Quick.prepare(isLocked: value as? Bool == true)
         case "canLock":
             replyHandler(Door.isPossible, nil)
             return
@@ -82,7 +87,7 @@ final class Bridge: NSObject, WKScriptMessageHandlerWithReply, WKNavigationDeleg
         case "share":
             if let text = value as? String { share(text) }
         default:
-            break       // "insets": the page asks Safari's own engine for those. "lock": Door reads it when it needs it.
+            break       // "insets": the page asks Safari's own engine for those.
         }
         replyHandler(NSNull(), nil)
     }

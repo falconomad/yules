@@ -36,6 +36,31 @@ actor Outbox {
         return save("outbox", next) ? next : nil
     }
 
+    // MARK: One tap on a face
+
+    /// How long she can take a tap back before anything is sent.
+    static let grace = 10_000
+    private func isHeld(_ change: Json) -> Bool { (change["hold"] as? NSNumber).map { 1...60_000 ~= $0.intValue - now() } ?? false }
+
+    /// Writes down one mood for today and holds it back for a moment. Nil: there is nothing new, or the phone couldn't save it.
+    /// Another tap in time changes the answer. `known`: what is already written down for today. `tell`: he is told once it is sent.
+    func tap(_ mood: String, known: String?, tell: Bool) -> Json? {
+        guard let who = session?["id"] as? String else { return nil }
+        let old = box.first { $0["quick"] != nil && $0["who"] as? String == who && isHeld($0) }
+        guard mood != ((old?["set"] as? Json)?["mood"] as? String ?? known) else { return nil }
+        let rest = box.filter { old == nil || $0["id"] as? String != old?["id"] as? String }
+        let at = max(now(), (rest.compactMap { ($0["at"] as? NSNumber)?.intValue }.max() ?? 0) + 1)
+        var change: Json = ["id": UUID().uuidString.lowercased(), "do": "log", "who": who, "at": at, "day": today(), "set": ["mood": mood], "tell": tell, "hold": now() + Self.grace, "quick": true]
+        change["was"] = old == nil ? known : old?["was"]
+        return save("outbox", rest + [change]) ? change : nil
+    }
+
+    /// Takes the tap back, as long as it is held. Nil: too late.
+    func untap() -> Json? {
+        guard let held = box.first(where: { $0["quick"] != nil && isHeld($0) }) else { return nil }
+        return save("outbox", box.filter { $0["id"] as? String != held["id"] as? String }) ? held : nil
+    }
+
     /// Sends what is waiting. Something only leaves the list after the server has said "ok" to it.
     func sync() async -> Json {
         if let sending { return await sending.value }
@@ -50,7 +75,8 @@ actor Outbox {
         func end(_ state: String) -> Json { ["state": state, "told": told ?? NSNull(), "box": box] }
         while true {
             guard let who = session?["id"] as? String else { return end("signedout") }
-            let list = Array(box.filter { $0["id"] is String && $0["who"] as? String == who && $0["no"] == nil }.prefix(50))
+            // What she may still take back is held, and everything after it waits too, so that the order stays.
+            let list = Array(box.filter { $0["id"] is String && $0["who"] as? String == who && $0["no"] == nil }.prefix { !isHeld($0) }.prefix(50))
             if list.isEmpty { return end("ok") }
             let key = await token(stale)
             guard key["state"] as? String == "ok", let access = key["access"] as? String else { return end(key["state"] as? String ?? "offline") }

@@ -2,4 +2,5 @@
 <resources>
     <string name="app_name">Yules</string>
     <string name="widget_name">Today’s mood</string>
+    <string name="undo">Undo</string>
 </resources>

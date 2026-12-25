@@ -7,7 +7,10 @@ struct YulesApp: App {
     @Environment(\.scenePhase) private var phase
     @StateObject private var door = Door()
 
-    init() { Vault.wipeAfterReinstall() }
+    init() {
+        Vault.wipeAfterReinstall()
+        Quick.answer = CheckIn.answer
+    }
 
     var body: some Scene {
         WindowGroup {

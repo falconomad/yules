@@ -261,8 +261,9 @@ open class MainActivity : Activity() {
                     return box.toString()
                 }
                 "plan" -> {
-                    val old = if (isWarm) Store.plan(this@MainActivity) else null
-                    Store.write(this@MainActivity, "plan", if (value is JSONObject) json else null)
+                    val before = Store.plan(this@MainActivity)
+                    val old = if (isWarm) before else null
+                    Store.write(this@MainActivity, "plan", (value as? JSONObject)?.apply { if (before?.canUndo == true) put("held", before.held) }?.toString())
                     isWarm = value is JSONObject
                     Courier.arrange(this@MainActivity)
                     // She has said something new while he has Yules open.

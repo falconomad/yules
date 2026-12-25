@@ -80,6 +80,9 @@
             android:exported="true"
             android:permission="android.permission.BIND_JOB_SERVICE" />
 
+        <!-- One tap on a face, or on "Undo". Only Yules itself can send these. -->
+        <receiver android:name=".TapReceiver" android:exported="false" />
+
         <receiver android:name=".MoodWidget" android:exported="false" android:label="@string/widget_name">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />

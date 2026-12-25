@@ -16,23 +16,25 @@ enum News {
 
     private static func hiddenText(_ plan: Plan) -> String { plan.isHis ? "Bo has something for you." : "Pip has something for you." }
 
-    static func add(_ id: String, text: String, mood: String?, plan: Plan, trigger: UNNotificationTrigger?) async {
+    static func add(_ id: String, text: String, mood: String?, plan: Plan, asks: Bool = false, trigger: UNNotificationTrigger?) async {
         // Without a trigger it arrives at once. That is only right for news.
         guard trigger != nil || id.hasPrefix("now-") else { return }
         let content = UNMutableNotificationContent()
         content.title = title(plan, mood)
         content.body = plan.hidden ? hiddenText(plan) : text
+        if asks {
+            content.title = "How are you today?"
+            content.categoryIdentifier = "ask"
+            if plan.hidden { content.body = "Hold this to answer with one tap." }
+        }
         content.sound = .default
         if !plan.hidden, let picture = picture((plan.isHis ? "bo-" : "pip-") + (mood ?? "hello")) { content.attachments = [picture] }
         try? await UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: id, content: content, trigger: trigger))
     }
 
-    /// The same names as in engine.js. "Probably", as long as she hasn't said it herself.
     private static func title(_ plan: Plan, _ mood: String?) -> String {
-        let names = ["happy": "happy", "energetic": "buzzing", "calm": "mellow", "sensitive": "tender", "irritated": "grumpy", "tired": "tired", "flirty": "flirty"]
-        guard !plan.hidden, let mood, let name = names[mood] else { return "Yules" }
-        if !plan.isHis { return "Today: probably \(name)" }
-        return plan.name + (plan.sign.contains(",true,") ? " is " : " is probably ") + name
+        guard plan.isHis, !plan.hidden, let mood, let name = Quick.names[mood]?.lowercased() else { return "Yules" }
+        return "\(plan.name) is \(name)"
     }
 
     /// iOS moves the file away, so each notification gets a copy of its own.
@@ -60,6 +62,12 @@ final class Bell: NSObject, UNUserNotificationCenterDelegate {
     func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification, withCompletionHandler done: @escaping (UNNotificationPresentationOptions) -> Void) {
         let request = notification.request
         if request.trigger is UNPushNotificationTrigger, !Self.isNew(request.content.body) { return done([]) }
-        done([.banner, .list, .sound])
+        done(request.content.categoryIdentifier == "saved" ? [.list] : [.banner, .list, .sound])
+    }
+
+    /// She has tapped a face, or "Undo". Yules stays closed.
+    func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse) async {
+        guard Quick.moods.contains(response.actionIdentifier) || response.actionIdentifier == Quick.undo else { return }
+        await Quick.answer?(response.actionIdentifier, true)
     }
 }

@@ -41,6 +41,12 @@ A cycle app for couples. She enters one date and Pip acts out the mood of every 
 - The daily messages live in the table `messages`. Change them there and no app update is needed.
 - If Pip or Bo change their look, the pictures for widgets and notifications have to be made again (`ios/Shared/Characters.xcassets`, `app/src/main/res/drawable-nodpi`).
 
+## One-tap check-in
+- Each morning Pip asks "How are you today?" in a notification and in her widget. One tap on a face is the whole answer, and Yules stays closed. On an iPhone, hold the notification to see the faces.
+- The answer is written down at once and held for ten seconds with an "Undo". Then the phone sends it, and tells him if she shares her mood. Without a connection it waits like everything else.
+- The rule is in the three waiting lists (`tap`, `untap`, `hold`). What each phone shows is in `CheckIn.swift`, `Quick.swift` and `CheckIn.kt`.
+- With "Lock Yules" on, a locked phone doesn't take answers from the notification without her face, finger or code.
+
 ## Estimated moods
 - There is no fixed rule like "tired at the start". Yules counts how she felt at a similar point of earlier cycles, and newer entries count more.
 - It looks back and checks whether such estimates would have been right more often than always naming her usual mood. Only then it shows any, always as a question and with the reason. Before that: "How are you today?"

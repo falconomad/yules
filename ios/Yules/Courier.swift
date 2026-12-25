@@ -26,12 +26,15 @@ enum Courier {
     static func schedule(_ plan: Plan?) async {
         let center = UNUserNotificationCenter.current()
         center.removeAllPendingNotificationRequests()
+        Quick.prepare(isLocked: Bridge.load("lock") as? Bool == true)
         guard let plan else {
             center.removeAllDeliveredNotifications()
             return
         }
-        for day in plan.days where plan.morning != false {
-            if let text = day.text { await News.add("day-" + day.day, text: text, mood: day.mood, plan: plan, trigger: trigger(day.day, plan.hour, plan.minute ?? 0)) }
+        // Once she has said how she is, nobody asks again that day.
+        if !plan.isHis, let today = plan.today, today.mood != nil { center.removeDeliveredNotifications(withIdentifiers: ["day-" + today.day]) }
+        for day in plan.days where plan.morning != false && (plan.isHis || plan.quick == nil || day.mood == nil) {
+            if let text = day.text { await News.add("day-" + day.day, text: text, mood: day.mood, plan: plan, asks: plan.asks(day), trigger: trigger(day.day, plan.hour, plan.minute ?? 0)) }
         }
         for extra in plan.extra {
             await News.add("due-\(extra.day)-\(extra.hour)-\(extra.text.count)", text: extra.text, mood: nil, plan: plan, trigger: trigger(extra.day, extra.hour, extra.minute ?? 0))

@@ -48,12 +48,13 @@ class MoodWidget : AppWidgetProvider() {
             val isHis = plan?.isHis == true
             val look = Cast.look(isHis, day?.mood)
             val isWide = w >= 220 && w > h * 1.2f
+            if (plan != null && plan.asks(day)) return ask(context, look, w, w > h * 2.6f)
             val screen = context.resources.displayMetrics.density
             val views = RemoteViews(context.packageName, if (isWide) R.layout.widget_wide else R.layout.widget_small)
             views.setInt(R.id.root, "setBackgroundResource", look.background)
 
             // The character's place has to be a square, or it would be stretched.
-            val words = (if (isHis) 38 else 23) * context.resources.configuration.fontScale + 12
+            val words = (if (isHis) 38 else 23) * context.resources.configuration.fontScale + (if (plan?.canUndo == true && !isWide) 46 else 12)
             val side = (if (isWide) minOf(h - 12, w * 0.42f) else minOf(w - 8, h - words - 4)).coerceAtLeast(24f)
             val left = if (isWide) 8f else (w - side) / 2
             val top = if (isWide) (h - side) / 2 else 4 + (h - words - 4 - side) / 2
@@ -76,9 +77,22 @@ class MoodWidget : AppWidgetProvider() {
                 views.setTextViewText(R.id.text, if (plan?.bare == true) "" else day?.text ?: "")
                 views.setTextColor(R.id.text, look.ink)
             }
+            val canUndo = plan?.canUndo == true
+            views.setViewVisibility(R.id.undo, if (canUndo) View.VISIBLE else View.GONE)
+            views.setTextColor(R.id.undo, look.ink)
+            views.setOnClickPendingIntent(R.id.undo, CheckIn.tapping(context, CheckIn.UNDO, false))
             views.setOnClickPendingIntent(R.id.root, PendingIntent.getActivity(context, 0, Intent(context, Page::class.java), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE))
             return views
         }
+
+        /** Six faces: one tap is the whole answer. A tap beside them opens Yules. */
+        private fun ask(context: Context, look: Cast.Look, w: Float, isFlat: Boolean) =
+            CheckIn.fill(context, RemoteViews(context.packageName, if (isFlat) R.layout.ask_wide else R.layout.ask_small), look.ink, false, if (w < 150) 9f else 11f).apply {
+                setInt(R.id.root, "setBackgroundResource", look.background)
+                setTextViewText(R.id.title, if (w >= 220) "How are you today?" else "How are you?")
+                setTextColor(R.id.title, look.ink)
+                setOnClickPendingIntent(R.id.root, PendingIntent.getActivity(context, 0, Intent(context, Page::class.java), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE))
+            }
 
         /** Still while the phone saves power, or when its animations are switched off. */
         private fun mayMove(context: Context) =

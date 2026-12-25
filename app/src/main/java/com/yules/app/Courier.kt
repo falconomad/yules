@@ -13,15 +13,21 @@ import android.content.BroadcastReceiver
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.content.res.Configuration
 import android.graphics.BitmapFactory
 import android.graphics.Color
 import android.os.Build
+import android.view.View
+import android.widget.RemoteViews
 import org.json.JSONObject
 import kotlin.concurrent.thread
 
 /** Delivers the messages: one each morning on both phones, and one to him when she says how she really feels. */
 object Courier {
     private const val CHANNEL = "messages"
+    private const val QUIET = "answers"
+    private const val MORNING = 1
+    private const val SAVED = 9_001
 
     /** Sets the alarm for the next message, keeps his phone looking for news, and redraws the widgets. */
     fun arrange(context: Context) {
@@ -39,15 +45,12 @@ object Courier {
             NewsJob.next(context)
         }
         if (plan == null) context.getSystemService(NotificationManager::class.java).cancelAll()
+        // Once she has said how she is, today's question goes away.
+        else if (plan.mayAsk && plan.today?.mood != null) context.getSystemService(NotificationManager::class.java).cancel(MORNING)
         MoodWidget.redraw(context)
     }
 
-    /** "Probably", as long as she hasn't said it herself. */
-    private fun title(plan: Plan, mood: String?): String {
-        if (plan.hidden || mood == null) return "Yules"
-        val name = Cast.look(plan.isHis, mood).name.lowercase()
-        return if (!plan.isHis) "Today: probably $name" else plan.name + (if (plan.isFromHer) " is " else " is probably ") + name
-    }
+    private fun title(plan: Plan, mood: String?) = if (!plan.isHis || plan.hidden || mood == null) "Yules" else "${plan.name} is ${Cast.look(true, mood).name.lowercase()}"
 
     private fun words(plan: Plan, line: Plan.Line) = if (plan.hidden) (if (plan.isHis) "Bo has something for you." else "Pip has something for you.") else line.text
 
@@ -72,6 +75,7 @@ object Courier {
     fun show(context: Context, plan: Plan, line: Plan.Line) {
         val text = words(plan, line) ?: return
         if (plan.isHis && plan.isFromHer && line.mood != null && line.day == Plan.key()) Store.write(context, "told", mark(plan))
+        if (plan.mayAsk && line in plan.days) return context.getSystemService(NotificationManager::class.java).notify(MORNING, question(context, plan, line))
         val manager = context.getSystemService(NotificationManager::class.java)
         val note = if (Build.VERSION.SDK_INT >= 26) {
             manager.createNotificationChannel(NotificationChannel(CHANNEL, "Messages from Pip and Bo", NotificationManager.IMPORTANCE_DEFAULT))
@@ -90,8 +94,55 @@ object Courier {
             // Android then shows only "Contents hidden" on a lock screen that hides private things.
             .setVisibility(Notification.VISIBILITY_PRIVATE)
         if (!plan.hidden) note.setLargeIcon(BitmapFactory.decodeResource(context.resources, Cast.picture(plan.isHis, line.mood)))
-        manager.notify(if (line.mood == null) line.hour * 60 + line.minute + 2 else 1, note.build())
+        manager.notify(if (line.mood == null) line.hour * 60 + line.minute + 2 else MORNING, note.build())
     }
+
+    @Suppress("DEPRECATION")
+    private fun quietly(context: Context, manager: NotificationManager, id: String, name: String, weight: Int): Notification.Builder {
+        val note = if (Build.VERSION.SDK_INT >= 26) {
+            manager.createNotificationChannel(NotificationChannel(id, name, weight))
+            Notification.Builder(context, id)
+        } else Notification.Builder(context)
+        return note.setSmallIcon(R.drawable.ic_note).setColor(Color.rgb(176, 0, 74)).setAutoCancel(true)
+            .setContentIntent(PendingIntent.getActivity(context, 0, Intent(context, Page::class.java), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE))
+    }
+
+    /** "How are you today?" with six faces. The words of the day only show if she wants words in notifications, and never on a locked phone that hides private things. */
+    private fun question(context: Context, plan: Plan, line: Plan.Line): Notification {
+        val manager = context.getSystemService(NotificationManager::class.java)
+        val ink = if (context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES) Color.WHITE else Color.DKGRAY
+        fun note(words: String?) = quietly(context, manager, CHANNEL, "Messages from Pip and Bo", NotificationManager.IMPORTANCE_DEFAULT)
+            .setContentTitle(ASK)
+            .setContentText(words)
+            .setStyle(Notification.DecoratedCustomViewStyle())
+            .setCustomContentView(CheckIn.fill(context, RemoteViews(context.packageName, R.layout.ask_news), ink, true))
+            .setCustomBigContentView(CheckIn.fill(context, RemoteViews(context.packageName, R.layout.ask_news_big), ink, true).apply {
+                setTextViewText(R.id.title, ASK)
+                setTextViewText(R.id.text, words ?: "")
+                setViewVisibility(R.id.text, if (words == null) View.GONE else View.VISIBLE)
+            })
+        val open = note(null).setVisibility(Notification.VISIBILITY_PUBLIC).build()
+        return if (plan.hidden) open else note(line.text).setVisibility(Notification.VISIBILITY_PRIVATE).setPublicVersion(open).build()
+    }
+
+    /** Says what happens with her answer, without a sound, for as long as she can take it back. */
+    fun say(context: Context, plan: Plan, mood: String) = context.getSystemService(NotificationManager::class.java).notify(SAVED, receipt(context, plan, mood))
+
+    private fun receipt(context: Context, plan: Plan, mood: String): Notification {
+        val manager = context.getSystemService(NotificationManager::class.java)
+        val to = plan.sharesWith
+        val note = quietly(context, manager, QUIET, "Your answers", NotificationManager.IMPORTANCE_LOW)
+            .setContentTitle(if (plan.hidden) "Saved" else "Saved: ${Cast.look(false, mood).name}")
+            .setContentText(if (to == null) "Only you can see it." else if (plan.hidden) "Shared in ten seconds." else "$to sees it in ten seconds.")
+            .setVisibility(if (plan.hidden) Notification.VISIBILITY_PUBLIC else Notification.VISIBILITY_PRIVATE)
+            .addAction(Notification.Action.Builder(null, context.getString(R.string.undo), CheckIn.tapping(context, CheckIn.UNDO, true)).build())
+        if (Build.VERSION.SDK_INT >= 26) note.setTimeoutAfter(Outbox.GRACE)
+        return note.build()
+    }
+
+    fun unsay(context: Context) = context.getSystemService(NotificationManager::class.java).cancel(SAVED)
+
+    private const val ASK = "How are you today?"
 }
 
 /** Morning has come, or the phone has restarted. */
@@ -103,7 +154,7 @@ class MorningReceiver : BroadcastReceiver() {
             try {
                 if (due > 0) {
                     Server.renew(context) // his phone: has she said something since?
-                    Store.plan(context)?.let { plan -> plan.bells.filter { it.time == due }.forEach { Courier.show(context, plan, it) } }
+                    Store.plan(context)?.let { plan -> plan.bells.filter { it.time == due && !(plan.mayAsk && it.mood != null) }.forEach { Courier.show(context, plan, it) } }
                 }
                 Courier.arrange(context)
             } finally {

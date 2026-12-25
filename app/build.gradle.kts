@@ -27,10 +27,12 @@ android {
     }
     kotlinOptions { jvmTarget = "17" }
     buildFeatures { buildConfig = true }
+    testOptions.unitTests.isIncludeAndroidResources = true
 }
 
 dependencies {
     implementation(libs.firebase.messaging)
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20240303") // Android's own is only a shell in tests
+    testImplementation("org.robolectric:robolectric:4.14.1") // a simulated phone, for the notification and the widget
 }

@@ -28,7 +28,7 @@ function plan() {
       if (r.pms.on) add(plus(d, -7), 'Tender days may be ahead. Stock up on snacks and patience.');
       if (r.fertile.on) add(plus(newest(), S.her.L - 20), 'Your estimated fertile days start around now.');
     }
-    return { role: 'her', name: S.her.name, ...clock(r.morning.at), morning: r.morning.on, ...discreet(), sign: '', days: S.week.map(d => { const e = S.days[d.day]; return { day: d.day, text: d.text, mood: e?.sym?.includes('flirty') ? 'flirty' : e?.mood || null }; }), extra, daily: r.pill.on ? [{ id: 'pill', ...clock(r.pill.at), text: 'Time for your pill.' }] : [] };
+    return { role: 'her', name: S.her.name, ...clock(r.morning.at), morning: r.morning.on, ...discreet(), sign: '', days: S.week.map(d => { const e = S.days[d.day]; return { day: d.day, text: d.text, mood: e?.sym?.includes('flirty') ? 'flirty' : e?.mood || null }; }), extra, daily: r.pill.on ? [{ id: 'pill', ...clock(r.pill.at), text: 'Time for your pill.' }] : [], ...(agreed('health') && { quick: { to: sees('mood') ? S.partner : null } }) };
   }
   if (S.him) return { role: 'him', name: S.him.name, ...clock(S.his.at), morning: S.his.on, ...discreet(), sign: S.him.sign, days: S.week.map(d => ({ day: d.day, text: d.text, mood: d.day === iso(today()) ? S.him.look : null })), extra: [], daily: [] };
   return null;
@@ -74,6 +74,7 @@ async function empty() {
     const r = await native('sync');
     if (r.state === 'signedout') { api.session = null; throw new Trouble('signedout', 'Please sign in again.'); }
     keepBox(r.box);
+    if (S.her) waiting().forEach(apply);       // she may have tapped a face in a notification or widget
     if (r.told) S.told = r.told;
     if (r.told === 'busy') setTimeout(tellHim, 21000);
     if (r.state !== 'ok') {
@@ -82,7 +83,7 @@ async function empty() {
       throw new Trouble('offline', 'Yules can’t reach its server right now. Try again in a moment.');
     }
     again.pause = 20000;
-    if (!waiting().length) return;             // otherwise something was written down meanwhile
+    if (!ready(waiting()).length) return;      // otherwise something was written down meanwhile
   }
 }
 /** His phone was told something else a moment ago, so this news had to wait. */
@@ -176,7 +177,7 @@ class App extends Tracker {
       if (old && old.day === iso(today())) { takeHim(old.view); this.go('him'); } else this.go('waiting');
     } else if (api.session) {
       const old = await load('her');
-      if (old?.her?.periods) { readHer(old); this.go('her'); } else this.go('waiting');
+      if (old?.her?.periods) { readHer(old); waiting().forEach(apply); this.go('her'); } else this.go('waiting');
     } else return this.go('welcome');
     await this.refresh();
   }
