@@ -135,4 +135,44 @@ for run in 1...1000 {
     _ = await outbox.sync(); _ = await outbox.sync()
     ok(disk.box.isEmpty && Set(desk.arrived.keys) == Set(ids), "run \(run): \(ids.count) written, \(desk.arrived.count) arrived, \(disk.box.count) waiting")
 }
+
+// One tap on a face: held back, changed by a second tap, taken back, or sent once
+do {
+    let disk = fresh([]), desk = Desk()
+    var clock = 5000, isOnline = false, told = 0
+    let outbox = Outbox(load: { disk.load($0) }, save: { disk.save($0, $1) }, post: { path, _, body in
+        if !isOnline { return nil }
+        if path.contains("tell") { told += 1; return (200, ["state": "sent"]) }
+        return (200, desk.apply(body))
+    }, now: { clock }, today: { "2026-12-25" })
+    func mood() -> String? { (disk.box.last?["set"] as? Json)?["mood"] as? String }
+    ok(await outbox.tap("tired", known: nil, tell: true) != nil && mood() == "tired", "a tap is not written down")
+    isOnline = true
+    _ = await outbox.queue(["add": [entry("later")]])
+    var r = await outbox.sync()
+    ok(r["state"] as? String == "ok" && desk.arrived.isEmpty && disk.box.count == 2, "a tap was sent before she could take it back")
+    ok(await outbox.tap("tired", known: "tired", tell: true) == nil && disk.box.count == 2, "a double tap counts twice")
+    ok(await outbox.tap("happy", known: "tired", tell: true) != nil && disk.box.count == 2 && mood() == "happy", "a second face doesn't replace the first")
+    let back = await outbox.untap()
+    ok(back != nil && back?["was"] == nil && disk.box.count == 1, "it can't be taken back")
+    ok(await outbox.untap() == nil, "it is taken back twice")
+    _ = await outbox.tap("calm", known: "tired", tell: true)
+    clock += Outbox.grace
+    ok(await outbox.untap() == nil && disk.box.count == 2, "it is taken back too late")
+    isOnline = false
+    r = await outbox.sync()
+    ok(r["state"] as? String == "offline" && disk.box.count == 2, "a tap is lost without a connection")
+    isOnline = true
+    r = await outbox.sync()
+    ok(r["told"] as? String == "sent" && told == 1 && disk.box.isEmpty && desk.arrived.count == 2, "a tap doesn't arrive once")
+    disk.isFull = true
+    ok(await outbox.tap("happy", known: nil, tell: true) == nil, "a full phone says it was saved")
+    disk.isFull = false
+    _ = await outbox.tap("happy", known: nil, tell: false)
+    clock -= 9_000_000      // the clock was put right: it must not be held for hours
+    _ = await outbox.sync()
+    ok(disk.box.isEmpty && told == 1, "a changed clock holds the tap back")
+    _ = disk.save("session", nil)
+    ok(await outbox.tap("happy", known: nil, tell: true) == nil, "it writes without a login")
+}
 print("ok    outbox.swift (1000 runs, \(entries) entries, app closed \(closed) times)")

@@ -11,6 +11,7 @@ import org.json.JSONObject
 import org.json.JSONTokener
 import java.net.HttpURLConnection
 import java.net.URL
+import java.util.UUID
 import kotlin.concurrent.thread
 
 /**
@@ -55,6 +56,37 @@ class Outbox(
         }
     }
 
+    // One tap on a face
+
+    private fun isHeld(change: JSONObject) = change.has("hold") && change.getLong("hold") - now() in 1..60_000
+
+    /**
+     * Writes down one mood for today and holds it back for a moment. Null: there is nothing new, or the phone couldn't save it.
+     * Another tap in time changes the answer. `known`: what is already written down for today. `tell`: he is told once it is sent.
+     */
+    fun tap(mood: String, known: String?, tell: Boolean): JSONObject? = synchronized(list) {
+        val who = session()?.optString("id") ?: return null
+        val box = items()
+        val old = box.firstOrNull { it.has("quick") && it.optString("who") == who && isHeld(it) }
+        if (mood == (old?.getJSONObject("set")?.getString("mood") ?: known)) return null
+        val rest = box.filter { it !== old }
+        val change = JSONObject().put("id", UUID.randomUUID().toString()).put("do", "log").put("who", who).put("at", maxOf(now(), (rest.maxOfOrNull { it.optLong("at") } ?: 0) + 1))
+            .put("day", today()).put("set", JSONObject().put("mood", mood)).put("tell", tell).put("hold", now() + GRACE).put("quick", true)
+            .put("was", if (old == null) known else old.opt("was"))
+        change.takeIf { save("outbox", JSONArray(rest + change).toString()) }
+    }
+
+    /** Takes the tap back, as long as it is held. Null: too late. */
+    fun untap(): JSONObject? = synchronized(list) {
+        val held = items().firstOrNull { it.has("quick") && isHeld(it) } ?: return null
+        held.takeIf { edit { box -> box.filter { it.optString("id") != held.getString("id") } } != null }
+    }
+
+    companion object {
+        /** How long she can take a tap back before anything is sent. */
+        const val GRACE = 10_000L
+    }
+
     fun isWaiting() = items().any { it.has("id") && !it.has("no") }
 
     /** Sends what is waiting. Something only leaves the list after the server has said "ok" to it. Never call this on the main thread. */
@@ -66,7 +98,8 @@ class Outbox(
         fun end(state: String) = JSONObject().put("state", state).put("told", told ?: JSONObject.NULL).put("box", box())
         while (true) {
             val who = session()?.optString("id") ?: return end("signedout")
-            val some = items().filter { it.has("id") && it.optString("who") == who && !it.has("no") }.take(50)
+            // What she may still take back is held, and everything after it waits too, so that the order stays.
+            val some = items().filter { it.has("id") && it.optString("who") == who && !it.has("no") }.takeWhile { !isHeld(it) }.take(50)
             if (some.isEmpty()) return end("ok")
             val key = token(stale)
             if (key.getString("state") != "ok") return end(key.getString("state"))
@@ -148,6 +181,17 @@ object Sync {
         }
     }
 
+    /** Right after she can no longer take her tap back. Without a connection it goes on like `later`. */
+    fun soon(context: Context) {
+        context.getSystemService(JobScheduler::class.java).schedule(
+            JobInfo.Builder(SyncJob.ID, ComponentName(context, SyncJob::class.java))
+                .setMinimumLatency(Outbox.GRACE)
+                .setOverrideDeadline(Outbox.GRACE + 2_000)
+                .setPersisted(true)
+                .build(),
+        )
+    }
+
     /** Android runs this once there is a connection, also after a restart. Usually the open page was faster, and then nothing is left to do. */
     fun later(context: Context) {
         context.getSystemService(JobScheduler::class.java).schedule(
@@ -164,8 +208,11 @@ object Sync {
 class SyncJob : JobService() {
     override fun onStartJob(params: JobParameters): Boolean {
         thread {
+            CheckIn.settle(this)
             val state = runCatching { Sync.outbox(this).sync().getString("state") }.getOrDefault("offline")
-            jobFinished(params, state == "offline") // then Android tries again, with growing pauses
+            // The first try after a tap doesn't wait for a connection. The next ones do, with growing pauses.
+            if (params.isOverrideDeadlineExpired && state == "offline") Sync.later(this)
+            jobFinished(params, state == "offline" && !params.isOverrideDeadlineExpired)
         }
         return true
     }

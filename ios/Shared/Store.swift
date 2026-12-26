@@ -21,6 +21,8 @@ struct Plan: Codable, Equatable {
         var minute: Int
         var text: String
     }
+    /// She can answer with one tap. `to`: who sees it.
+    struct Ask: Codable, Equatable { var to: String? }
     /// "her" or "him"
     var role: String
     /// Her name, on both phones.
@@ -38,9 +40,14 @@ struct Plan: Codable, Equatable {
     var days: [Day]
     var extra: [Extra]
     var daily: [Daily]?
+    var quick: Ask?
+    /// Until when her tap can be taken back, in milliseconds. Written by the phone, never by the page.
+    var held: Int?
 
     var isHis: Bool { role == "him" }
     var isBare: Bool { bare ?? hidden }
+    /// She can be asked how she is.
+    func asks(_ day: Day?) -> Bool { !isHis && quick != nil && day?.mood == nil }
     var today: Day? { on(.now) }
     func on(_ date: Date) -> Day? {
         let key = Self.key(date)

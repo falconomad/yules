@@ -25,6 +25,10 @@ struct Entry: TimelineEntry {
     /// Start of the twenty second round.
     var clock = Date.distantPast
     var isLive = false
+    /// She hasn't said yet how she is.
+    var asks = false
+    /// She has just tapped a face and can still take it back.
+    var canUndo = false
 
     var look: Look { Look.all[mood ?? ""] ?? Look.hello }
     var picture: String { (isHis ? "bo-" : "pip-") + (Look.all[mood ?? ""] == nil ? "hello" : mood!) }
@@ -49,6 +53,8 @@ struct Provider: TimelineProvider {
             for n in 1..<3 {
                 if let morning = calendar.date(byAdding: .day, value: n, to: today) { entries.append(entry(plan, morning)) }
             }
+            // "Undo" goes away by itself.
+            if let held = plan?.held.map({ Date(timeIntervalSince1970: Double($0) / 1000) }), held > .now { entries.insert(entry(plan, held), at: 1) }
             completion(Timeline(entries: entries, policy: .after(.now.addingTimeInterval(pause(plan)))))
         }
     }
@@ -67,7 +73,8 @@ struct Provider: TimelineProvider {
         let isLive = !ProcessInfo.processInfo.isLowPowerModeEnabled
         guard let plan else { return Entry(date: date, clock: clock, isLive: isLive) }
         let day = plan.on(date)
-        return Entry(date: date, isHis: plan.isHis, name: plan.name, mood: day?.mood, text: plan.isBare ? nil : day?.text, clock: clock, isLive: isLive)
+        return Entry(date: date, isHis: plan.isHis, name: plan.name, mood: day?.mood, text: plan.isBare ? nil : day?.text, clock: clock, isLive: isLive,
+                     asks: plan.asks(day), canUndo: !plan.isHis && Double(plan.held ?? 0) / 1000 > date.timeIntervalSince1970)
     }
 }
 
@@ -112,16 +119,53 @@ struct MoodView: View {
             }
     }
 
+    /// Six faces. One tap is the whole answer. Drawn still, because six moving characters are too much for a widget.
+    private func faces(_ side: CGFloat) -> some View {
+        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 2), count: 3), spacing: 4) {
+            ForEach(Quick.moods, id: \.self) { mood in
+                Button(intent: AnswerIntent(mood)) {
+                    VStack(spacing: 0) {
+                        Image("pip-" + mood).resizable().widgetAccentedRenderingMode(.fullColor).scaledToFit().frame(height: side)
+                        Text(Quick.names[mood] ?? mood).font(.system(size: 11, weight: .semibold, design: .rounded)).lineLimit(1).minimumScaleFactor(0.7)
+                    }
+                    .frame(maxWidth: .infinity)
+                    .contentShape(.rect)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(Quick.names[mood] ?? mood)
+            }
+        }
+    }
+    private var undo: some View {
+        Button(intent: AnswerIntent(Quick.undo)) { Text("Undo").font(.footnote.weight(.bold)).padding(.horizontal, 14).padding(.vertical, 5).background(.white.opacity(0.75), in: .capsule) }
+            .buttonStyle(.plain)
+    }
+
     @ViewBuilder
     private var content: some View {
         switch family {
+        case .systemMedium where entry.asks:
+            VStack(spacing: 4) {
+                Text("How are you today?").font(.headline).fontDesign(.rounded)
+                faces(42)
+            }
+            .padding(.horizontal, 12)
+            .foregroundStyle(Color(hex: colours.ink))
+        case .systemSmall where entry.asks:
+            VStack(spacing: 4) {
+                Text("How are you?").font(.subheadline.weight(.bold)).fontDesign(.rounded).lineLimit(1)
+                faces(38)
+            }
+            .padding(.horizontal, 6)
+            .foregroundStyle(Color(hex: colours.ink))
         case .systemMedium:
             HStack(spacing: 4) {
                 alive.frame(width: 140).padding(.leading, 8)
                 VStack(alignment: .leading, spacing: 3) {
                     if entry.isHis { Text(entry.name).font(.subheadline.weight(.semibold)).opacity(0.75) }
                     Text(title).font(.title.weight(.bold)).minimumScaleFactor(0.7).lineLimit(1)
-                    if let text = entry.text { Text(text).font(.footnote.weight(.medium)).lineLimit(4).minimumScaleFactor(0.85) }
+                    if let text = entry.text { Text(text).font(.footnote.weight(.medium)).lineLimit(entry.canUndo ? 2 : 4).minimumScaleFactor(0.85) }
+                    if entry.canUndo { undo.padding(.top, 4) }
                 }
                 .fontDesign(.rounded)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -152,6 +196,7 @@ struct MoodView: View {
                 Group {
                     Text(title).font(.title3.weight(.bold)).lineLimit(1).minimumScaleFactor(0.7)
                     if entry.isHis { Text(entry.name).font(.caption.weight(.semibold)).opacity(0.75) }
+                    if entry.canUndo { undo }
                 }
                 .fontDesign(.rounded)
             }

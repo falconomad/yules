@@ -141,6 +141,53 @@ class OutboxTest {
         }
     }
 
+    /** One tap on a face: held back, changed by a second tap, taken back, or sent once. */
+    @Test fun aTapCanBeTakenBack() {
+        val disk = Disk(emptyList())
+        val desk = Desk()
+        var clock = 5000L
+        var isOnline = false
+        var told = 0
+        val outbox = Outbox({ disk.kept[it] }, { key, json -> if (disk.isFull) false else { if (json == null) disk.kept.remove(key) else disk.kept[key] = json; true } }, { path, _, body ->
+            if (!isOnline) null else if ("tell" in path) { told++; ok("""{"state":"sent"}""") } else ok(desk.apply(body))
+        }, { clock }, { "2026-12-25" })
+        fun mood() = disk.box.getJSONObject(disk.box.length() - 1).getJSONObject("set").getString("mood")
+        outbox.tap("tired", null, true)!!
+        assertEquals("tired", mood())
+        isOnline = true
+        outbox.queue(JSONObject().put("add", JSONArray(listOf(entry("later")))))
+        assertEquals("ok", outbox.state())
+        assertEquals("sent before she could take it back", 0, desk.arrived.size)
+        assertNull("a double tap counts twice", outbox.tap("tired", "tired", true))
+        outbox.tap("happy", "tired", true)!!
+        assertEquals("happy", mood())
+        assertEquals(2, disk.box.length())
+        assertTrue(outbox.untap()!!.isNull("was"))
+        assertEquals(listOf("later"), disk.ids)
+        assertNull(outbox.untap())
+        outbox.tap("calm", "tired", true)!!
+        clock += Outbox.GRACE
+        assertNull("too late", outbox.untap())
+        isOnline = false
+        assertEquals("offline", outbox.state())
+        assertEquals(2, disk.box.length())
+        isOnline = true
+        assertEquals("sent", outbox.sync().getString("told"))
+        assertEquals(1, told)
+        assertEquals(0, disk.box.length())
+        assertEquals(2, desk.arrived.size)
+        disk.isFull = true
+        assertNull(outbox.tap("happy", null, true))
+        disk.isFull = false
+        outbox.tap("happy", null, false)
+        clock -= 9_000_000 // the clock was put right: it must not be held for hours
+        outbox.sync()
+        assertEquals(0, disk.box.length())
+        assertEquals(1, told)
+        disk.kept.remove("session")
+        assertNull(outbox.tap("happy", null, true))
+    }
+
     private companion object {
         fun login(until: Long = 9_000_000_000_000_000) = JSONObject().put("access", "a").put("refresh", "r").put("until", until).put("id", "u1")
         fun entry(id: String) = JSONObject("""{"id":"$id","do":"log","at":1,"day":"2026-12-25","who":"u1","set":{"note":"“my words” 👋","weight":61.5,"mood":null}}""")

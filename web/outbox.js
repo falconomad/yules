@@ -4,6 +4,10 @@
 //   queue  puts changes on the list (add), takes some off (drop: IDs, "old" or "all") or lets refused ones try again (again: IDs)
 //   sync   sends what is waiting. Something only leaves the list after the server has said "ok" to it
 //   token  hands out her key, and renews it when needed. Only here, because each refresh key works once
+// A tap on a face in a notification or widget is held back for ten seconds (hold: until when), so that she can take it back.
+const isHeld = c => c.hold > Date.now() && c.hold - Date.now() <= 60000;
+/** What may be sent. Everything after something held waits too, so that the order stays. */
+const ready = list => { const n = list.findIndex(isHeld); return n < 0 ? list : list.slice(0, n); };
 const outbox = {
   turn: Promise.resolve(), sending: null, renewing: null,
 
@@ -24,7 +28,7 @@ const outbox = {
     for (;;) {
       const who = (await native('load', 'session'))?.id;
       if (!who) return end('signedout');
-      const list = (await native('load', 'outbox') || []).filter(c => c.id && c.who === who && !c.no).slice(0, 50);
+      const list = ready((await native('load', 'outbox') || []).filter(c => c.id && c.who === who && !c.no)).slice(0, 50);
       if (!list.length) return end('ok');
       const key = await this.token(stale);
       if (key.state !== 'ok') return end(key.state);

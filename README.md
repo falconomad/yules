@@ -25,7 +25,7 @@ A cycle app for couples. She enters one date and Pip acts out the mood of every 
 - `tests/db/run.sh` builds the database from the migrations in a throwaway Postgres (15 or newer) and tests it, also with 1,000 rounds of bad connection on two phones. It needs Node, and never touches the live project.
 - `node --test tests/web/*.test.mjs` tests the page.
 - `tests/ios/run.sh` tests the waiting list of the iPhone app. It needs Swift, but no iPhone.
-- `gradle :app:testDebugUnitTest :app:assembleDebug` with Gradle 8.7 tests the waiting list of the Android app and builds it. The project has no `gradlew`.
+- `gradle :app:testDebugUnitTest :app:assembleDebug` with Gradle 8.7 tests the waiting list, the notification and the widget of the Android app, and builds it. The project has no `gradlew`.
 - GitHub also builds the iPhone app, but only when a pull request changes something that app uses, because Macs there are slow to get.
 
 ## How it fits together
@@ -40,6 +40,12 @@ A cycle app for couples. She enters one date and Pip acts out the mood of every 
 - Apps from before this still work: the database notes the time of their changes by itself.
 - The daily messages live in the table `messages`. Change them there and no app update is needed.
 - If Pip or Bo change their look, the pictures for widgets and notifications have to be made again (`ios/Shared/Characters.xcassets`, `app/src/main/res/drawable-nodpi`).
+
+## One-tap check-in
+- Each morning Pip asks "How are you today?" in a notification and in her widget. One tap on a face is the whole answer, and Yules stays closed. On an iPhone, hold the notification to see the faces.
+- The answer is written down at once and held for ten seconds with an "Undo". Then the phone sends it, and tells him if she shares her mood. Without a connection it waits like everything else.
+- The rule is in the three waiting lists (`tap`, `untap`, `hold`). What each phone shows is in `CheckIn.swift`, `Quick.swift` and `CheckIn.kt`.
+- With "Lock Yules" on, a locked phone doesn't take answers from the notification without her face, finger or code.
 
 ## Estimated moods
 - There is no fixed rule like "tired at the start". Yules counts how she felt at a similar point of earlier cycles, and newer entries count more.

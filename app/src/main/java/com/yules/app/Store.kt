@@ -56,6 +56,14 @@ class Plan(val json: JSONObject) {
 
     /** Everything that may ring. */
     val bells get() = ((if (morning) days else emptyList()) + extra + daily).filter { it.text != null }
+    /** She can answer with one tap. */
+    val mayAsk get() = !isHis && json.optJSONObject("quick") != null
+    /** Who sees her answer, if anybody. */
+    val sharesWith: String? = json.optJSONObject("quick")?.text("to")
+    fun asks(line: Line?) = mayAsk && line?.mood == null
+    /** Until when her tap can be taken back. Written by the phone, never by the page. */
+    val held = json.optLong("held")
+    val canUndo get() = !isHis && held > System.currentTimeMillis()
     val today get() = days.firstOrNull { it.day == key() }
 
     private fun lines(name: String, hour: Int, minute: Int): List<Line> {
