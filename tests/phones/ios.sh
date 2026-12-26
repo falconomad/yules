@@ -14,6 +14,12 @@ xcodebuild -quiet -project ios/Yules.xcodeproj -scheme Yules -destination "id=$p
 xcrun simctl bootstatus "$phone" -b > /dev/null
 began=$(date '+%Y-%m-%d %H:%M:%S')
 bad=0
+# Right after its start, the simulator itself can need half a minute for its first question to any server. Its own browser goes first and shows how long,
+# so that whatever is slow after that is slow because of Yules.
+from=$SECONDS
+xcrun simctl openurl "$phone" http://127.0.0.1:8787/auth/v1/user || true
+until grep -q 'user asked' "$out/server.txt" || [ $((SECONDS - from)) -gt 120 ]; do sleep 1; done
+echo "MEASURED the simulator's own browser reached the server after $((SECONDS - from)) seconds"
 for who in testHer testHim; do
   # Installed anew for each. Whoever used it before must be gone.
   xcrun simctl uninstall "$phone" $app
