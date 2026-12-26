@@ -14,3 +14,4 @@ google-services.json
 .DS_Store
 xcuserdata/
 DerivedData/
+tests/screens/node_modules/

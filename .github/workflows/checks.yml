@@ -19,6 +19,18 @@ jobs:
         with: { node-version: 22 }
       - run: node --test tests/web/*.test.mjs
 
+  # Every page in Chrome, by day and in the evening, with normal, large and twice as large letters.
+  screens:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults: { run: { working-directory: tests/screens } }
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with: { node-version: 22 }
+      - run: npm ci
+      - run: npm test
+
   database:
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -37,5 +49,5 @@ jobs:
       - uses: actions/setup-java@v5
         with: { distribution: temurin, java-version: 17 }
       - uses: gradle/actions/setup-gradle@v5
-        with: { gradle-version: '8.7' }
+        with: { gradle-version: '8.13' }
       - run: gradle :app:testDebugUnitTest :app:assembleDebug

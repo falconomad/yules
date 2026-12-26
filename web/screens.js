@@ -222,7 +222,7 @@ class App extends Tracker {
   }
 
   draw() {
-    const v = this.view, legal = '<p class="facts center" style="font-size:13px"><button class="quiet" type="button" data-a="legal" data-v="privacy">Privacy policy</button> · <button class="quiet" type="button" data-a="legal" data-v="terms">Terms</button></p>', gap = '<div class="gap"></div>', back = '<div class="top"><button class="quiet" data-a="back">Back</button></div>', err = '<p class="err" role="alert"></p>';
+    const v = this.view, legal = '<p class="facts center" style="font-size:.8125rem"><button class="quiet" type="button" data-a="legal" data-v="privacy">Privacy policy</button> · <button class="quiet" type="button" data-a="legal" data-v="terms">Terms</button></p>', gap = '<div class="gap"></div>', back = '<div class="top"><button class="quiet" data-a="back">Back</button></div>', err = '<p class="err" role="alert"></p>';
     this.shownDay = iso(today());
     learned = null;
     if (v === 'her') return this.her();
@@ -273,7 +273,7 @@ class App extends Tracker {
     if (expecting()) return this.baby();
     const { L } = S.her;
     this.day = Math.min(L, this.day ?? dayNow());
-    this.html(`${this.head(S.her.name)}<div class="gap"></div><div class="body center"><button class="now" data-a="now"></button><div class="word" style="margin:4px 0 6px"></div><p class="quip"></p><p class="facts"></p><p class="common"></p><svg class="curve" role="slider" tabindex="0" aria-label="Day of the cycle" aria-valuemin="1" aria-valuemax="${L}"></svg><button class="pill wrong" style="margin-top:6px" data-a="wrong"></button></div>${this.tabs()}`);
+    this.html(`${this.head(S.her.name)}<div class="gap"></div><div class="body center"><button class="now" data-a="now"></button><div class="word" style="margin:4px 0 4px"></div><p class="quip"></p><p class="facts"></p><p class="common"></p><svg class="curve" role="slider" tabindex="0" aria-label="Day of the cycle" aria-valuemin="1" aria-valuemax="${L}"></svg><button class="pill wrong" style="margin-top:4px" data-a="wrong"></button></div>${this.tabs()}`);
     const c = $('.curve', this.ui), set = e => { const r = c.getBoundingClientRect(); this.pick(1 + Math.round((e.clientX - r.left - 8) / (r.width - 16) * (L - 1))); };
     let on = false;
     c.addEventListener('pointerdown', e => { on = true; c.setPointerCapture(e.pointerId); set(e); });
@@ -288,8 +288,8 @@ class App extends Tracker {
     this.wear(HELLO);
     const p = S.partner && esc(S.partner), seen = S.seen ? `<p class="facts" style="margin:0 0 12px">His phone last asked for news ${ago(S.seen)}.</p>` : '', sw = `<div class="card">${this.toggle('cheeky', 'Cheeky messages', S.cheeky)}</div>`;
     this.html(`${this.head('Partner')}<div class="gap"></div><div class="body center">${p && !agreed('sharing') ? `<h1>${p} sees nothing yet</h1><p class="lead">He only gets an idea that fits any day, until you choose what to share.</p><button class="pill main" data-a="code">Choose what he sees</button>${seen}<button class="pill" data-a="remove">Remove ${p}</button>`
-      : p ? `<h1>${S.her.paused ? 'Sharing is paused' : `${p} is watching over you`}</h1><p class="lead">${S.her.paused ? 'He sees nothing of what you write, and he isn’t told that you paused.' : 'He sees what you picked, only for today, and one idea that fits it. If you say nothing, he gets an idea that fits any day.'}</p><button class="pill" style="margin-bottom:10px" data-a="sharing">Choose what he sees</button>${sw}${seen}<button class="pill" data-a="remove">Remove ${p}</button>`
-      : S.code ? `<p class="lead" style="margin:0 0 4px">Only share this with your person</p><div class="secret">${S.code}</div><p class="facts" style="margin:6px 0 16px">Works once, for 24 hours</p><div class="stackb"><button class="pill main" data-a="share">Send code</button><button class="pill" data-a="code">Make a new one</button></div>`
+      : p ? `<h1>${S.her.paused ? 'Sharing is paused' : `${p} is watching over you`}</h1><p class="lead">${S.her.paused ? 'He sees nothing of what you write, and he isn’t told that you paused.' : 'He sees what you picked, only for today, and one idea that fits it. If you say nothing, he gets an idea that fits any day.'}</p><button class="pill" style="margin-bottom:8px" data-a="sharing">Choose what he sees</button>${sw}${seen}<button class="pill" data-a="remove">Remove ${p}</button>`
+      : S.code ? `<p class="lead" style="margin:0 0 4px">Only share this with your person</p><div class="secret">${S.code}</div><p class="facts" style="margin:4px 0 16px">Works once, for 24 hours</p><div class="stackb"><button class="pill main" data-a="share">Send code</button><button class="pill" data-a="code">Make a new one</button></div>`
       : `<h1>Let someone in</h1><p class="lead">Make a secret code and send it to him. He can look, never touch.</p><button class="pill main" data-a="code">Make a secret code</button>`}</div>${this.tabs()}`);
     this.stage();
   }
@@ -297,9 +297,12 @@ class App extends Tracker {
     const s = document.createElement('div');
     s.className = 'sheet fade';
     s.setAttribute('role', 'dialog');
+    s.setAttribute('aria-modal', 'true');
     s.setAttribute('aria-label', label);
     s.innerHTML = html;
+    for (const x of this.ui.children) x.inert = !x.matches('.dim');
     this.ui.append(s);
+    this.toTitle(s);
     return s;
   }
   ask() {
@@ -309,7 +312,7 @@ class App extends Tracker {
   feel() {
     const l = logged(), old = S.days[iso(today())], f = this.f ??= { mood: l?.mood || null, sym: (this.f0 = old ? [...old.sym] : []).slice() }, m = MOODS[f.sym.includes('flirty') ? 'flirty' : f.mood] || HELLO, few = ['cramps', 'bloating', 'headache', 'fatigue', 'flirty'];
     this.wear(m);
-    this.html(`<div class="top"><button class="quiet" data-a="home">Back</button></div><div class="gap"></div><div class="body center"><p class="facts">How do you feel?</p>${word(m === HELLO ? 'Today' : m.name)}<div class="trio">${PICK.map(k => `<button class="chip" data-a="mood" data-v="${k}" aria-pressed="${k === f.mood}">${MOODS[k].name}</button>`).join('')}</div><div class="chips">${few.map(k => `<button class="chip" data-a="sym" data-v="${k}" aria-pressed="${f.sym.includes(k)}">${SYM[k][0]}</button>`).join('')}<button class="chip" data-a="more-today">More…</button></div><p class="facts sees" style="margin:0 0 10px">${heSees(f)}</p><button class="pill main" data-a="save">${sees('mood') ? 'Save and tell ' + esc(S.partner) : 'Save for today'}</button>${l ? '<button class="quiet" data-a="forecast">Take my mood back</button>' : ''}</div>`);
+    this.html(`<div class="top"><button class="quiet" data-a="home">Back</button></div><div class="gap"></div><div class="body center"><p class="facts">How do you feel?</p>${word(m === HELLO ? 'Today' : m.name)}<div class="trio">${PICK.map(k => `<button class="chip" data-a="mood" data-v="${k}" aria-pressed="${k === f.mood}">${MOODS[k].name}</button>`).join('')}</div><div class="chips">${few.map(k => `<button class="chip" data-a="sym" data-v="${k}" aria-pressed="${f.sym.includes(k)}">${SYM[k][0]}</button>`).join('')}<button class="chip" data-a="more-today">More…</button></div><p class="facts sees" style="margin:0 0 8px">${heSees(f)}</p><button class="pill main" data-a="save">${sees('mood') ? 'Save and tell ' + esc(S.partner) : 'Save for today'}</button>${l ? '<button class="quiet" data-a="forecast">Take my mood back</button>' : ''}</div>`);
     this.stage();
   }
 
@@ -320,12 +323,12 @@ class App extends Tracker {
     this.ti = (this.ti || 0) % tips.length;
     // Every idea counts by itself. A new mood brings new ones.
     const tip = this.mission = tips[this.ti], done = isDone(tip);
-    this.html(`${this.head(h.mood ? `${h.name} is ${m.name.toLowerCase()}` : h.baby ? `${h.name} is expecting` : h.name)}<button class="bubble" data-a="poke" style="margin-top:8px">${esc(message() || 'All quiet. Stay charming.')}</button><div class="gap"></div><div class="body" style="padding-bottom:26px"><div class="mission"><h2><span>A small idea</span><span>${sy.map(x => SYM[x][0]).join(', ')}</span></h2><p>${esc(tip)}</p><button class="hold${done ? ' done' : ''}"><span>${done ? 'Done. Lovely.' : 'Hold when it’s done'}</span></button>${tips.length > 1 || done ? `<div class="two">${done ? '<button class="quiet" data-a="undone">Not done yet</button>' : ''}${tips.length > 1 ? '<button class="quiet" data-a="tip">Another one</button>' : ''}</div>` : ''}</div></div>`);
+    this.html(`${this.head(h.mood ? `${h.name} is ${m.name.toLowerCase()}` : h.baby ? `${h.name} is expecting` : h.name)}<button class="bubble" data-a="poke" style="margin-top:8px">${esc(message() || 'All quiet. Stay charming.')}</button><div class="gap"></div><div class="body" style="padding-bottom:24px"><div class="mission"><h2><span>A small idea</span><span>${sy.map(x => SYM[x][0]).join(', ')}</span></h2><p>${esc(tip)}</p><button class="hold${done ? ' done' : ''}"><span>${done ? 'Done. Lovely.' : 'Hold when it’s done'}</span></button>${tips.length > 1 || done ? `<div class="two">${done ? '<button class="quiet" data-a="undone">Not done yet</button>' : ''}${tips.length > 1 ? '<button class="quiet" data-a="tip">Another one</button>' : ''}</div>` : ''}</div></div>`);
     this.stage();
     const b = $('.hold', this.ui);
-    let since = 0, note = 0;
+    let since = 0, note = 0, tries = 0;
     if (done) { b.addEventListener('click', () => this.cheer()); return; }
-    const label = $('span', b), stop = () => { if (since) label.textContent = 'Keep holding'; since = 0; b.style.setProperty('--h', 0); };
+    const label = $('span', b), stop = () => { if (since) { if (++tries > 1) { since = 0; return this.finish(); } label.textContent = 'Keep holding, or tap again'; } since = 0; b.style.setProperty('--h', 0); };
     const step = now => {
       if (!since || !b.isConnected) return;
       const q = Math.min(1, (now - since) / 850), x = Math.floor(q * 8);
@@ -335,9 +338,9 @@ class App extends Tracker {
     };
     const go = () => { if (!since) { since = performance.now(); note = 0; requestAnimationFrame(step); } };
     b.addEventListener('pointerdown', go);
+    // A screen reader only sends a tap.
+    b.addEventListener('click', e => { if (!e.detail && !tries && b.isConnected) { since = 0; this.finish(); } });
     for (const e of ['pointerup', 'pointerleave', 'pointercancel']) b.addEventListener(e, stop);
-    b.addEventListener('keydown', e => (e.key === ' ' || e.key === 'Enter') && !e.repeat && go());
-    b.addEventListener('keyup', stop);
     b.addEventListener('contextmenu', e => e.preventDefault());
   }
   finish() {
@@ -533,7 +536,7 @@ class App extends Tracker {
         return this.run(b, async () => { const ok = await this.change({ do: 'period', start: iso(today()) }); this.day = null; this.go('her'); this.kv += 8; buzz('success'); if (ok) this.tell('Recorded', `Next one around ${around()}.`); });
       case 'other': case 'notyet':
         S.asked = iso(today()); save('asked', S.asked);
-        if (a === 'notyet') return $('.sheet', u).remove();
+        if (a === 'notyet') { $('.sheet', u).remove(); for (const x of u.children) x.inert = false; return; }
         this.tab = 'calendar'; this.month = null; this.picked = plus(today(), -1); this.go('her');
         return this.tell('Which day?', 'Tap the day, then “Period started”.');
       // Calendar
@@ -597,7 +600,7 @@ class App extends Tracker {
       case 'poke': return this.perform();
       case 'undone': S.done.tips = S.done.tips.filter(t => t !== this.mission); save('done', S.done); return this.him();
       case 'tip': this.ti++; return this.him();
-      case 'shut': $('.dim', u)?.remove(); $('.sheet', u)?.remove(); return;
+      case 'shut': $('.dim', u)?.remove(); $('.sheet', u)?.remove(); for (const x of u.children) x.inert = false; return;
       case 'quiet': S.quiet = S.quiet === false; save('quiet', S.quiet); b.setAttribute('aria-checked', S.quiet); return void publish();
       case 'leave':
         return this.run(b, async () => { await api.his('partner_leave', { p_token: S.token }); await forget(); this.be(0); this.go('welcome'); });
@@ -622,6 +625,7 @@ const app = new App(0);
 const fit = () => {
   // The keyboard makes the page shorter instead of covering the fields.
   const v = window.visualViewport, typing = /INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName);
+  if (v?.scale > 1.01) return;       // two fingers: a closer look, not a smaller page
   if (v) { $('#desk').style.height = v.height + 'px'; scrollTo(0, 0); }
   if (!app.view) return;
   if (typing) { app.stage(); document.activeElement.scrollIntoView({ block: 'center' }); }
@@ -634,16 +638,51 @@ native('insets').then(i => i && inset(i.top, i.bottom)).catch(() => {});
 /** Android tells how much of the screen its bars cover. */
 function inset(top, bottom) { const s = document.documentElement.style; s.setProperty('--top', top + 'px'); s.setProperty('--bottom', bottom + 'px'); if (app.view) app.stage(); }
 
-let last = 0, saved = 0;
-requestAnimationFrame(function loop(ms) {
+/* Nobody is looking: the app is covered, or nothing was touched for a minute. Then nothing is drawn at all, and the battery rests. */
+let last = 0, saved = 0, isDrawing = false, seen = 0;
+/** Android's back: closes what is open, or goes one page back. False: there is nothing to go back to. */
+window.back = () => {
+  const b = $('.sheet [data-a=shut],.sheet [data-a=notyet]', app.ui) || $('.top .quiet:first-child:not(.wait):not([data-a=settings])', app.ui);
+  b?.click();
+  return !!b;
+};
+const isIdle = now => document.hidden || now - seen > (calm ? 3000 : 60000);
+function wake() {
+  seen = performance.now();
+  if (!isDrawing && !document.hidden) { isDrawing = true; requestAnimationFrame(loop); }
+}
+for (const e of ['pointerdown', 'pointermove', 'keydown', 'scroll', 'resize', 'focus']) window.addEventListener(e, wake, { capture: true, passive: true });
+document.addEventListener('keydown', e => { if (e.key === 'Escape') $('.dim', app.ui)?.click(); });
+function loop(ms) {
+  if (isIdle(performance.now())) { isDrawing = false; return; }
   const t = ms / 1000, real = Math.min(.2, t - last || .016);
   last = t;
   saved += real;
   if (!window.still && (!app.restful || saved > .03)) { app.frame(t, Math.min(.05, saved), real); saved = 0; }
   requestAnimationFrame(loop);
-});
+}
+wake();
+
+/** The phone's own settings: how large letters are, and whether it is evening. `night` is null where the page can see that by itself. */
+function suit({ letters = 1, night = null } = {}) {
+  const html = document.documentElement, z = Math.max(.85, Math.min(2, letters));
+  EVENING.told = night;
+  EVENING.matches = night ?? DUSK.matches;
+  html.style.setProperty('--z', z);
+  html.classList.toggle('big', z > 1.25);
+  html.classList.toggle('night', EVENING.matches);
+  app.wear(app.look);
+  if (app.view === 'her' && app.tab === 'cycle' && S.her && !expecting() && $('.curve', app.ui)) app.cyc();
+  if (app.view) app.stage();
+  wake();
+}
+let phone = { letters: window.textSize || 1 };
+window.looks = x => suit(phone = { ...phone, ...x });
+DUSK.addEventListener('change', () => suit(phone));
+suit(phone);
+native('looks').then(x => x && window.looks(x)).catch(() => {});
 /** Called when the app comes back to the front, and every 20 seconds while he is looking, she is waiting for him, or something is waiting to be sent. */
-const awake = () => { if (document.hidden) return; if (app.shownDay && app.shownDay !== iso(today())) { app.day = null; if (app.view === 'her') app.draw(); } app.refresh(); };
+const awake = () => { if (document.hidden) return; wake(); if (app.shownDay && app.shownDay !== iso(today())) { app.day = null; if (app.view === 'her') app.draw(); } app.refresh(); };
 document.addEventListener('visibilitychange', awake);
 window.addEventListener('online', awake);
 setInterval(() => { if (!document.hidden && (S.token || S.code || (waiting().length && Date.now() >= again.at))) awake(); }, 20000);

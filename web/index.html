@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self' yules:;connect-src https://zxsysxgihnlxcgnanhbu.supabase.co;style-src 'self' yules: 'unsafe-inline';img-src 'self' yules: data:">
 <title>Yules</title><link rel="stylesheet" href="style.css"></head><body>
 <main id="desk"></main>
@@ -140,7 +140,7 @@ void main(){
   HL=hand(-1.,arms.x,arms.y);HR=hand(1.,arms.z,arms.w);
   vec2 uv=(gl_FragCoord.xy/res*2.-1.)*1.5;vec3 eye=vec3(0,0,5.4),ray=normalize(vec3(uv,-5.4));
   float air=max(body.x,0.);vec2 g=(uv-vec2(0,-.97))/vec2(.80-.6*air,.11-.05*air);float sh=exp(-dot(g,g)*2.2)*(.26-.3*air);vec4 back=vec4(top*.30*sh,sh);
-  float halo=exp(-max(length(uv)-.65,0.)*2.6)*.42*down(.7,1.5,length(uv));back+=vec4(vec3(halo),halo)*(1.-sh);
+  float halo=exp(-max(length(uv)-.65,0.)*2.6)*.42*down(.7,1.5,length(uv))*mix(.28,1.,bottom.r);back+=vec4(vec3(halo),halo)*(1.-sh);
   float t=4.0,near=1e3,nt=t;bool hit=false;
   if(length(uv)<1.5)for(int i=0;i<76;i++){float d=map(eye+ray*t);if(d/t<near){near=d/t;nt=t;}if(d<.0012){hit=true;nt=t;break;}t+=d*.86;if(t>6.8)break;}
   float px=3./res.y,miss=hit?0.:near*5.4,al=hit?1.:clamp(1.-miss/(px*1.1),0.,1.);vec4 f=vec4(0);

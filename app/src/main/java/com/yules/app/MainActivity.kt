@@ -5,6 +5,8 @@ import android.app.Activity
 import android.app.KeyguardManager
 import android.content.ComponentName
 import android.content.pm.PackageManager
+import android.window.OnBackInvokedDispatcher
+import android.content.res.Configuration
 import android.content.Intent
 import android.graphics.Color
 import android.os.Build
@@ -55,10 +57,8 @@ open class MainActivity : Activity() {
         super.onCreate(savedInstanceState)
         if (Build.VERSION.SDK_INT >= 24) deleteSharedPreferences("couple_cycle_prefs") // left over from the first version
         root = FrameLayout(this)
-        root.setBackgroundColor(Color.rgb(255, 224, 234))
-        @Suppress("DEPRECATION")
-        root.systemUiVisibility = View.SYSTEM_UI_FLAG_LAYOUT_STABLE or View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN or
-            View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION or View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR or View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
+        dressBars()
+        if (Build.VERSION.SDK_INT >= 33) onBackInvokedDispatcher.registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT) { back() }
         root.setOnApplyWindowInsetsListener { _, insets ->
             @Suppress("DEPRECATION") val under = insets.systemWindowInsetBottom
             @Suppress("DEPRECATION") val over = insets.systemWindowInsetTop
@@ -75,10 +75,35 @@ open class MainActivity : Activity() {
         open()
     }
 
+    private val isNight get() = resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
+
+    /** The page lies under both bars. Their signs are dark by day and bright in the evening. */
+    private fun dressBars() {
+        root.setBackgroundColor(getColor(R.color.sky))
+        val bright = if (isNight) 0 else View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR or View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
+        @Suppress("DEPRECATION")
+        root.systemUiVisibility = View.SYSTEM_UI_FLAG_LAYOUT_STABLE or View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN or View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION or bright
+    }
+
+    private fun looks() = JSONObject().put("letters", resources.configuration.fontScale.toDouble()).put("night", isNight)
+
+    /** Evening has come, or she has chosen larger letters. The page changes without starting again, so nothing half written is lost. */
+    override fun onConfigurationChanged(new: Configuration) {
+        super.onConfigurationChanged(new)
+        dressBars()
+        web?.setBackgroundColor(getColor(R.color.sky))
+        web?.evaluateJavascript("window.looks&&looks(${looks()})", null)
+        if (door != null) {
+            root.removeView(door)
+            door = null
+            showDoor()
+        }
+    }
+
     @SuppressLint("SetJavaScriptEnabled")
     private fun open() {
         val view = WebView(this)
-        view.setBackgroundColor(Color.rgb(255, 224, 234)) // solid: a see-through page can go wrong together with 3D
+        view.setBackgroundColor(getColor(R.color.sky)) // solid: a see-through page can go wrong together with 3D
         view.overScrollMode = View.OVER_SCROLL_NEVER
         view.isVerticalScrollBarEnabled = false
         view.isHapticFeedbackEnabled = true
@@ -86,8 +111,9 @@ open class MainActivity : Activity() {
             javaScriptEnabled = true
             allowFileAccess = false
             allowContentAccess = false
-            // Follows the text size of the phone, as far as the page stays readable.
-            textZoom = (resources.configuration.fontScale * 100).toInt().coerceIn(85, 130)
+            textZoom = 100 // the page follows the text size of the phone by itself, see "looks"
+            builtInZoomControls = true // two fingers
+            displayZoomControls = false
         }
         view.webViewClient = Pages()
         view.addJavascriptInterface(Bridge(), "YulesNative")
@@ -147,11 +173,11 @@ open class MainActivity : Activity() {
     private fun showDoor() {
         if (door != null) return
         val one = resources.displayMetrics.density
-        val ink = Color.rgb(89, 36, 80)
+        val ink = getColor(R.color.letters)
         door = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
-            setBackgroundColor(Color.rgb(246, 226, 238))
+            setBackgroundColor(getColor(R.color.paper))
             isClickable = true
             addView(ImageView(context).apply { setImageResource(R.drawable.pip_tired) }, LinearLayout.LayoutParams((200 * one).toInt(), (200 * one).toInt()))
             addView(TextView(context).apply { text = "Yules is locked"; textSize = 22f; setTextColor(ink); gravity = Gravity.CENTER; setPadding(0, 0, 0, (20 * one).toInt()) })
@@ -207,13 +233,14 @@ open class MainActivity : Activity() {
     }
 
     /** Back closes whatever is open in the page. Only then does it leave the app. */
-    @Deprecated("Deprecated in Java")
-    override fun onBackPressed() {
+    private fun back() {
         val view = web ?: return finish()
-        view.evaluateJavascript("(()=>{const b=document.querySelector('.sheet [data-a=shut],.sheet [data-a=notyet],[data-a=home],[data-a=back]');if(b)b.click();return !!b})()") {
-            if (it != "true") moveTaskToBack(true)
-        }
+        view.evaluateJavascript("!!window.back&&back()") { if (it != "true") moveTaskToBack(true) }
     }
+
+    /** Up to Android 12. */
+    @Deprecated("Deprecated in Java")
+    override fun onBackPressed() = back()
 
     /** Hands the files in the "web" folder to the page. Nothing else may be opened in here. */
     private inner class Pages : WebViewClient() {
@@ -297,6 +324,7 @@ open class MainActivity : Activity() {
                         }
                     }
                 }
+                "looks" -> return looks().toString()
                 "insets" -> return JSONObject().put("top", top).put("bottom", bottom).toString()
             }
             return "null"

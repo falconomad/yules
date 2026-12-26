@@ -9,6 +9,8 @@
 
     <!-- No backup: the login and her dates stay on this phone and in her account. -->
     <application
+        android:name=".Yules"
+        android:enableOnBackInvokedCallback="true"
         android:allowBackup="false"
         android:dataExtractionRules="@xml/no_backup"
         android:icon="@mipmap/ic_launcher"
