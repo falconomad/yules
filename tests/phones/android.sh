@@ -10,7 +10,7 @@ trap 'kill $server' EXIT
 adb reverse tcp:8787 tcp:8787
 adb install -r app/build/outputs/apk/debug/app-debug.apk
 adb shell pm grant $app android.permission.POST_NOTIFICATIONS 2>/dev/null || true
-adb logcat -c
+adb logcat -G 16M; adb logcat -c
 alive() { adb shell pidof $app > /dev/null || { echo "FAIL  the app is gone $1"; adb logcat -d -b crash | tail -60; exit 1; }; }
 picture() { adb exec-out screencap -p > "$out/$1.png"; }
 memory() { adb shell dumpsys meminfo $app | awk '/TOTAL PSS:|TOTAL:/ {for (i = 1; i <= NF; i++) if ($i ~ /^[0-9]+$/) {print $i; exit}} /^ *TOTAL +[0-9]/ {print $2; exit}' | head -1; }
@@ -24,7 +24,7 @@ person() {      # name, what the phone has kept
   local before after; before=$(memory)
   for round in 1 2 3 4; do
     adb shell monkey -p $app -s $((round * 77)) --throttle 60 --pct-touch 72 --pct-motion 14 --pct-rotation 3 --pct-nav 0 --pct-majornav 5 --pct-syskeys 0 --pct-appswitch 4 --pct-anyevent 0 --pct-trackball 0 --pct-flip 0 --pct-pinchzoom 2 1200 > "$out/$1-monkey-$round.txt" 2>&1 \
-      || { echo "FAIL  $1, round $round"; grep -E -A25 'CRASH|NOT RESPONDING' "$out/$1-monkey-$round.txt" | head -60; picture "$1-failed"; exit 1; }
+      || { echo "FAIL  $1, round $round"; grep -E -A25 'CRASH|NOT RESPONDING' "$out/$1-monkey-$round.txt" | head -40; adb shell dumpsys dropbox --print data_app_anr 2>/dev/null | grep -A45 '^"main"' | head -60; picture "$1-failed"; exit 1; }
     if grep -E 'CRASH|NOT RESPONDING' "$out/$1-monkey-$round.txt"; then exit 1; fi
     adb shell input keyevent HOME; sleep 2; start; sleep 3; alive "after coming back ($1)"; picture "$1-2-round-$round"
   done
@@ -35,7 +35,13 @@ person() {      # name, what the phone has kept
 person her '<string name="session">{"access":"a","refresh":"r","until":9000000000000,"id":"u1"}</string>'
 person him "<string name=\"token\">\"$(printf 'a%.0s' $(seq 64))\"</string>"
 adb logcat -d > "$out/log.txt"
-if grep -E 'Renderer process .*(crash|gone)|Render process.*crash|FATAL EXCEPTION|ANR in com.yules' "$out/log.txt"; then echo "FAIL  see above"; exit 1; fi
+if grep -E 'Renderer process .*(crash|gone)|Render process.*crash|FATAL EXCEPTION|ANR in com.yules' "$out/log.txt"; then
+  adb shell dumpsys package com.google.android.webview | grep -m1 versionName || true
+  grep -E -B12 -A6 'Renderer process .*crash' "$out/log.txt" | cut -c1-220 | head -120
+  adb logcat -d -b crash | cut -c1-200 | head -80
+  echo "FAIL  see above"; exit 1
+fi
 if grep -E 'chromium.*(Uncaught|SyntaxError|TypeError)' "$out/log.txt"; then echo "FAIL  an error in the page"; exit 1; fi
 if grep '^!!' "$out/server.txt"; then echo "FAIL  the app asked something the server doesn't know"; exit 1; fi
+[ "$(wc -l < "$out/server.txt")" -gt 40 ] || { echo "FAIL  the app hardly ever reached the server: $(wc -l < "$out/server.txt") questions"; exit 1; }
 echo "ok    Android $(adb shell getprop ro.build.version.release), $(wc -l < "$out/server.txt") questions to the server"

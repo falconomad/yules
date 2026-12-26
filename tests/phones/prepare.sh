@@ -8,5 +8,5 @@ for file in web/api.js web/index.html ios/Shared/Server.swift app/src/main/java/
   perl -pi -e 's#https://[a-z]+\.supabase\.co#http://127.0.0.1:8787#g' "$file"
 done
 perl -pi -e 's/usesCleartextTraffic="false"/usesCleartextTraffic="true"/' app/src/main/AndroidManifest.xml
-perl -0pi -e 's#</dict>\s*</plist>#<key>NSAppTransportSecurity</key><dict><key>NSAllowsLocalNetworking</key><true/><key>NSAllowsArbitraryLoads</key><true/></dict>\n</dict>\n</plist>#' ios/Support/App-Info.plist
+perl -0pi -e 's#</dict>\s*</plist>#<key>NSAppTransportSecurity</key><dict><key>NSAllowsArbitraryLoads</key><true/></dict>\n</dict>\n</plist>#' ios/Support/App-Info.plist
 if grep -rnE '[a-z]{20}\.supabase\.co' web ios app/src/main; then echo "The live address is still in there."; exit 1; fi

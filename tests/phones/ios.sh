@@ -22,6 +22,7 @@ xcrun simctl spawn "$phone" log show --start "$began" --style compact --predicat
 if grep -iE 'WebProcessProxy.*(didClose|crash)|processDidTerminate.*crash' "$out/log.txt" | head; then echo "      (the page was closed: see above)"; fi
 if ls ~/Library/Logs/DiagnosticReports 2>/dev/null | grep -i yules; then echo "FAIL  a crash report"; cp ~/Library/Logs/DiagnosticReports/*ules* "$out/"; bad=1; fi
 if grep '^!!' "$out/server.txt"; then echo "FAIL  the app asked something the server doesn't know"; bad=1; fi
+[ "$(wc -l < "$out/server.txt")" -gt 40 ] || { echo "FAIL  the app hardly ever reached the server: $(wc -l < "$out/server.txt") questions"; bad=1; }
 echo "$(wc -l < "$out/server.txt") questions to the server"
 [ $bad = 0 ] && echo "ok    iPhone"
 exit $bad

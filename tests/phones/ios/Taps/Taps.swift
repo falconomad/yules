@@ -57,6 +57,13 @@ final class Taps: XCTestCase {
         XCTAssertNotEqual(app.state, .notRunning, "The app has crashed")
     }
 
+    /// Without this, tapping around on the welcome page would pass as well.
+    private func inside(_ who: String) {
+        for _ in 1...10 where !app.buttons["Settings"].exists { sleep(2); answerSystem() }
+        picture(who)
+        XCTAssert(app.buttons["Settings"].exists, "\(who) never got in:\n" + app.debugDescription)
+    }
+
     func testHer() {
         picture("welcome")
         tap("I track my cycle", wait: 40)
@@ -64,9 +71,8 @@ final class Taps: XCTestCase {
         write("ana@example.com", into: app.textFields.firstMatch)
         write("longenough", into: app.secureTextFields.firstMatch)
         tap("Sign in")
-        sleep(6)
-        answerSystem()
-        picture("her")
+        for _ in 1...4 where app.buttons["Sign in"].exists { sleep(4); answerSystem(); if app.buttons["Sign in"].exists { app.buttons["Sign in"].tap() } }      // the connection is bad
+        inside("her")
         tapAround(160, "her")
     }
 
@@ -75,8 +81,7 @@ final class Taps: XCTestCase {
         write("Tom", into: app.textFields.element(boundBy: 0))
         write("ABCDE12345", into: app.textFields.element(boundBy: 1))
         for _ in 1...6 where app.buttons["Let me in"].exists { app.buttons["Let me in"].tap(); sleep(3) }    // the connection is bad, and three in ten codes are wrong
-        answerSystem()
-        picture("him")
+        inside("him")
         tapAround(120, "him")
     }
 }

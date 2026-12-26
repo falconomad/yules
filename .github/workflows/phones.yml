@@ -41,6 +41,8 @@ jobs:
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
           disable-animations: false
           script: tests/phones/android.sh
+      - if: always()
+        run: python3 -m venv /tmp/v && /tmp/v/bin/pip -q install pillow && /tmp/v/bin/python tests/phones/show.py phone-pictures
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: 'android-${{ matrix.api }}', path: phone-pictures, retention-days: 5 }
@@ -54,6 +56,8 @@ jobs:
         with: { node-version: 22 }
       - run: tests/phones/prepare.sh
       - run: tests/phones/ios.sh
+      - if: always()
+        run: python3 -m venv /tmp/v && /tmp/v/bin/pip -q install pillow && /tmp/v/bin/python tests/phones/show.py phone-pictures
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: iphone, path: phone-pictures, retention-days: 5 }
