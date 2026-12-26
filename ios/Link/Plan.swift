@@ -44,7 +44,11 @@ struct Plan: Codable, Equatable {
     var quick: Ask?
     /// Until when her tap can be taken back, in milliseconds. Written by the phone, never by the page.
     var held: Int?
+    /// His phone only: what may help with each body sign. From the page, so that the words are kept in one place.
+    var tips: [String: String]?
 
+    /// Today's first idea, the same as on the page: a sign she shares comes before the ideas from the server.
+    func firstIdea(_ symptoms: [String], _ ideas: [String]?) -> String? { symptoms.lazy.compactMap { tips?[$0] }.first ?? ideas?.first }
     var isHis: Bool { role == "him" }
     var isBare: Bool { bare ?? hidden }
     /// She can be asked how she is.
