@@ -1,7 +1,7 @@
 'use strict';
 // What is on screen, and what every button does.
 
-const S = { her: null, him: null, days: {}, partner: null, seen: null, consent: null, code: null, cheeky: true, week: [], done: null, quiet: null, guess: null, lock: false, units: null, theme: 'mood', his: { on: true, at: '09:00' }, outbox: [] };
+const S = { her: null, him: null, days: {}, partner: null, seen: null, consent: null, invite: null, joined: null, met: null, hello: null, peek: null, cheeky: true, week: [], done: null, quiet: null, guess: null, lock: false, units: null, theme: 'mood', his: { on: true, at: '09:00' }, outbox: [] };
 
 /* ---- Days ---- */
 const iso = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
@@ -9,7 +9,18 @@ const day = text => midnight(text + 'T12:00');
 const short = d => d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
 /** Today's own words from her, if there are any. */
 const logged = () => S.days[iso(today())]?.mood ? S.days[iso(today())] : null;
-const message = () => S.week.find(d => d.day === iso(today()))?.text || '';
+const message = week => week.find(d => d.day === iso(today()))?.text || '';
+
+/* ---- What he can do today ---- */
+const TIPS = Object.fromEntries(Object.entries(SYM).filter(([k]) => k !== 'flirty').map(([k, x]) => [k, x[1]]));
+/** All of today's ideas. A sign she shares comes first. The page, the widget and the Watch all begin with the same one. */
+const ideasOf = h => [...h.sym.filter(k => TIPS[k]).map(k => TIPS[k]), ...(h.ideas?.length ? h.ideas : ['Ask her how her day was. Then listen to the whole answer.'])];
+
+/* ---- Her invitation: {code, until, sent}. The server knows until when it is good, only this phone knows the letters. ---- */
+const isOpen = () => !!S.invite && (!S.invite.until || Date.parse(S.invite.until) > Date.now());
+const moment = at => { const d = new Date(at); return `${d.toLocaleDateString('en-GB', { weekday: 'long' })}, ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; };
+const goodFor = () => S.invite.until ? `until ${moment(S.invite.until)}` : 'for three days';
+const invitation = () => `I use Yules, and I’d like you to join me. It gives you a few small ideas for me each day. You’ll only see what I choose to tell you, never my calendar.\n\nYou don’t need an account. Open Yules, tap “I have a secret code” and type:\n${S.invite.code}\n\nThe code works once, ${goodFor()}.`;
 
 /* ---- What the phone needs to know for its notifications and widgets ----
    `hidden` keeps the words out of notifications, unless the person wants them there. `bare` keeps them out of widgets too, but only if asked. */
@@ -28,9 +39,11 @@ function plan() {
       if (r.pms.on) add(plus(d, -7), 'Tender days may be ahead. Stock up on snacks and patience.');
       if (r.fertile.on) add(plus(newest(), S.her.L - 20), 'Your estimated fertile days start around now.');
     }
+    // Once, on the evening before the code runs out. Her phone may not know yet that he has joined, so the words fit both.
+    if (!S.partner && S.invite?.until && isOpen()) add(plus(midnight(S.invite.until), -1), `Your code for Yules works until ${moment(S.invite.until)}, if he hasn’t joined yet.`, '18:00');
     return { role: 'her', name: S.her.name, ...clock(r.morning.at), morning: r.morning.on, ...discreet(), sign: '', days: S.week.map(d => { const e = S.days[d.day]; return { day: d.day, text: d.text, mood: e?.sym?.includes('flirty') ? 'flirty' : e?.mood || null }; }), extra, daily: r.pill.on ? [{ id: 'pill', ...clock(r.pill.at), text: 'Time for your pill.' }] : [], ...(agreed('health') && { quick: { to: sees('mood') ? S.partner : null, period: !expecting() && diff(today(), newest()) >= 15 } }) };
   }
-  if (S.him) return { role: 'him', name: S.him.name, ...clock(S.his.at), morning: S.his.on, ...discreet(), sign: S.him.sign, days: S.week.map(d => ({ day: d.day, text: d.text, ...(d.day === iso(today()) ? { mood: S.him.look, idea: S.him.ideas?.[0] || null } : { mood: null }) })), extra: [], daily: [] };
+  if (S.him) return { role: 'him', name: S.him.name, ...clock(S.his.at), morning: S.his.on, ...discreet(), sign: S.him.sign, days: S.week.map(d => ({ day: d.day, text: d.text, ...(d.day === iso(today()) ? { mood: S.him.look, idea: ideasOf(S.him)[0] } : { mood: null }) })), extra: [], daily: [], tips: TIPS };
   return null;
 }
 let told = null;
@@ -97,7 +110,7 @@ async function empty() {
 }
 /** His phone was told something else a moment ago, so this news had to wait. */
 async function tellHim() { if (sees('mood') && await api.tell(iso(today())) === 'busy') setTimeout(tellHim, 21000); }
-const keepHer = () => save('her', { her: { ...S.her, periods: S.her.periods.map(p => ({ s: iso(p.s), e: p.e && iso(p.e) })), due: S.her.due && iso(S.her.due) }, cheeky: S.cheeky, theme: S.theme, days: S.days, partner: S.partner, seen: S.seen, consent: S.consent, week: S.week });
+const keepHer = () => save('her', { her: { ...S.her, periods: S.her.periods.map(p => ({ s: iso(p.s), e: p.e && iso(p.e) })), due: S.her.due && iso(S.her.due) }, cheeky: S.cheeky, theme: S.theme, days: S.days, partner: S.partner, seen: S.seen, joined: S.joined, invite: S.invite, consent: S.consent, week: S.week });
 const readHer = o => { Object.assign(S, o, { her: { sees: [], likes: [], ...o.her, periods: o.her.periods.map(p => ({ s: day(p.s), e: p.e ? day(p.e) : null })), due: o.her.due ? day(o.her.due) : null } }); };
 
 /* ---- Fetching ---- */
@@ -122,10 +135,10 @@ function took(body) {
 async function fetchHer() {
   const turn = S.turn = (S.turn || 0) + 1, gone = S.gone;
   await empty();
-  const now = iso(today()), [p, s, l, x, w, y] = await Promise.all([
+  const now = iso(today()), invite = S.invite, [p, s, l, x, w, y, z] = await Promise.all([
     api.hers('profiles?select=name,cycle_length,period_length,cheeky,learns,reminders,theme,due_date,share_pregnancy,shares,paused,likes'), api.hers('periods?select=start_date,end_date&order=start_date'),
-    allDays(), api.hers('partners?select=name,last_seen'),
-    api.hers('rpc/my_week', { method: 'POST', body: { p_today: now } }), api.hers('consents?select=what,version,given,at&order=id.desc&limit=100')]);
+    allDays(), api.hers('partners?select=name,last_seen,joined_at'),
+    api.hers('rpc/my_week', { method: 'POST', body: { p_today: now } }), api.hers('consents?select=what,version,given,at&order=id.desc&limit=100'), api.hers('invites?select=expires_at')]);
   stillHere(gone);
   S.consent = Object.fromEntries([...y].reverse().map(({ what, ...c }) => [what, c]));      // the newest of each counts
   if (!p.length || !s.length) { S.half = p[0]?.name; return false; }
@@ -140,18 +153,29 @@ async function fetchHer() {
   waiting().forEach(apply);                  // written down meanwhile
   S.partner = x[0]?.name || null;
   S.seen = x[0]?.last_seen || null;
-  if (S.partner) S.code = null;
+  S.joined = x[0]?.joined_at || null;
+  if (S.partner) S.invite = null;
+  else if (S.invite === invite) {            // no code was made or cancelled while this answer was on its way
+    const until = z[0]?.expires_at || null;
+    if (!until) S.invite = null;
+    else if (!invite?.code || (invite.until ?? until) !== until) S.invite = { code: null, until, sent: true };       // made on another phone
+    else if (!invite.until) S.invite = { ...invite, until };
+  }
   S.week = w;
   await keepHer();
   publish();
   return true;
 }
-function takeHim(v, on) {
-  S.himDay = on;
+/** What his page shows, from the server's answer. */
+function asHim(v) {
   v = { ...v, symptoms: v.symptoms.filter(k => SYM[k]), mood: MOODS[v.mood] ? v.mood : null };
   // Only what she said herself. An older answer may still hold an estimate, and that is not for him.
   const flirty = v.symptoms.includes('flirty'), mood = v.from_her ? v.mood : null;
-  S.him = { name: v.name, mood, look: flirty ? 'flirty' : mood, baby: v.expecting, sym: v.symptoms, ideas: v.ideas || [], sign: [mood, v.from_her, v.symptoms].join() };
+  return { name: v.name, mood, look: flirty ? 'flirty' : mood, baby: v.expecting, sym: v.symptoms, ideas: v.ideas || [], week: v.week, sign: [mood, v.from_her, v.symptoms].join() };
+}
+function takeHim(v, on) {
+  S.himDay = on;
+  S.him = asHim(v);
   S.week = v.week;
 }
 /** False: she has removed him. */
@@ -182,9 +206,9 @@ async function forget(stays) {
 }
 async function clear(stays) {
   S.gone = (S.gone || 0) + 1;
-  Object.assign(S, { her: null, him: null, days: {}, partner: null, seen: null, consent: null, code: null, week: [], token: null, done: null, half: null, theme: 'mood', cheeky: true });
-  if (!stays) S.outbox = [];
-  for (const k of ['her', 'him', 'token', 'done', 'asked', ...(stays ? [] : ['lock'])]) await save(k, null);
+  Object.assign(S, { her: null, him: null, days: {}, partner: null, seen: null, consent: null, invite: null, joined: null, hello: null, peek: null, week: [], token: null, done: null, half: null, theme: 'mood', cheeky: true });
+  if (!stays) { S.outbox = []; S.met = null; }
+  for (const k of ['her', 'him', 'token', 'done', 'asked', 'hello', ...(stays ? [] : ['lock', 'met'])]) await save(k, null);
   if (!stays) await native('queue', { drop: 'all' });
   if (!stays) S.lock = false;
   learned = told = S.local = null;
@@ -198,7 +222,7 @@ class App extends Tracker {
   /** Shows what was known last time at once, then asks the server. */
   async start() {
     const his = await load('his');
-    [api.session, S.token, S.done, S.quiet, S.lock, S.units, S.asked, S.outbox, S.guess] = await Promise.all(['session', 'token', 'done', 'quiet', 'lock', 'units', 'asked', 'outbox', 'guess'].map(load));
+    [api.session, S.token, S.done, S.quiet, S.lock, S.units, S.asked, S.outbox, S.guess, S.hello, S.met] = await Promise.all(['session', 'token', 'done', 'quiet', 'lock', 'units', 'asked', 'outbox', 'guess', 'hello', 'met'].map(load));
     S.outbox = (S.outbox || []).filter(c => c.who === api.session?.id);
     S.marks = () => this.marks();
     if (api.session) await renewBox();
@@ -212,6 +236,13 @@ class App extends Tracker {
       if (old?.her?.periods) { readHer(old); waiting().forEach(apply); this.go('her'); } else this.go('waiting');
     } else return this.go('welcome');
     await this.refresh();
+  }
+  /** Her look at his screen: Bo comes for as long as it is open, with a frame around it. */
+  go(v) {
+    const look = v === 'peek';
+    if (look !== (this.view === 'peek')) { this.be(look ? 1 : 0); this.ti = 0; if (!look) S.peek = null; }
+    this.el.classList.toggle('look', look);
+    super.go(v);
   }
   be(who) { this.who = who; this.fitN = -1; this.look = null; this.wear(HELLO); }
 
@@ -237,6 +268,7 @@ class App extends Tracker {
         const calm = !$('.sheet', this.ui) && !/INPUT|TEXTAREA/.test(document.activeElement?.tagName);
         if (this.view === 'waiting' || this.view === 'offline') this.go('her');
         else if (this.view === 'her' && calm && (before !== this.known() || this.shownDay !== iso(today())) && (this.tab !== 'cycle' || this.day == null || this.shownDay !== iso(today()) || this.day === Math.min(S.her.L, dayNow()))) { if (this.tab === 'cycle') this.day = null; const y = $('.body', this.ui)?.scrollTop || 0; this.go('her'); if (y) $('.body', this.ui).scrollTop = y; }
+        this.greet();
       }
     } catch (e) {
       if (left()) return;
@@ -247,7 +279,17 @@ class App extends Tracker {
   }
 
   /** Everything of hers that shows on a page. If it is the same as before, the page is left alone. */
-  known() { return JSON.stringify([S.her, S.days, S.partner, S.seen && ago(S.seen), S.consent, S.cheeky, S.theme, S.code, S.outbox.length]); }
+  known() { return JSON.stringify([S.her, S.days, S.partner, S.joined, S.seen && ago(S.seen), S.consent, S.cheeky, S.theme, S.invite, isOpen(), S.outbox.length]); }
+
+  /** He has joined since she last looked: she hears it once. If somebody else got hold of the code, she notices too. */
+  greet() {
+    if (this.view !== 'her' || !S.partner || !S.joined || S.met?.at === S.joined || diff(today(), midnight(S.joined)) > 14 || $('.sheet', this.ui)) return;
+    S.met = { at: S.joined, day: iso(today()) };
+    save('met', S.met);
+    if (this.tab === 'partner') this.draw();
+    this.tell(`${S.partner} is in`, 'He joined with your code. Not him? Remove him under Partner.');
+    this.perform();
+  }
 
   /** Something she has to be asked before anything else? `ready`: she has a profile. */
   missing(ready) { return !agreed('health') ? 'consent' : ready && S.partner && !answered('sharing') ? 'choose' : null; }
@@ -261,7 +303,7 @@ class App extends Tracker {
 
   draw() {
     const v = this.view, legal = '<p class="facts center" style="font-size:.8125rem"><button class="quiet" type="button" data-a="legal" data-v="privacy">Privacy policy</button> · <button class="quiet" type="button" data-a="legal" data-v="terms">Terms</button></p>', gap = '<div class="gap"></div>', back = '<div class="top"><button class="quiet" data-a="back">Back</button></div>', err = '<p class="err" role="alert"></p>';
-    if (['her', 'feel', 'diary'].includes(v) ? !S.her : v === 'him' ? !S.him : v === 'settings' && !S.her && !S.him) return;       // gone a moment ago: the next page is on its way
+    if (['her', 'feel', 'diary'].includes(v) ? !S.her : v === 'him' ? !S.him : v === 'peek' ? !S.peek : v === 'settings' && !S.her && !S.him) return;       // gone a moment ago: the next page is on its way
     this.shownDay = iso(today());
     if (v === 'her') return this.her();
     if (v === 'him') {
@@ -270,6 +312,7 @@ class App extends Tracker {
       this.refresh();
       return this.go('waiting');
     }
+    if (v === 'peek') return this.him(S.peek, true);
     if (v === 'feel') return this.feel();
     if (v === 'diary') return this.diary();
     if (v === 'settings') return this.settings();
@@ -330,11 +373,21 @@ class App extends Tracker {
   pair() {
     this.wear(HELLO);
     const p = S.partner && esc(S.partner), seen = S.seen ? `<p class="facts" style="margin:0 0 12px">His phone last asked for news ${ago(S.seen)}.</p>` : '', sw = `<div class="card">${this.toggle('cheeky', 'Cheeky messages', S.cheeky)}</div>`;
-    this.html(`${this.head('Partner')}<div class="gap"></div><div class="body center">${p && !agreed('sharing') ? `<h1>${p} sees nothing yet</h1><p class="lead">He only gets an idea that fits any day, until you choose what to share.</p><button class="pill main" data-a="code">Choose what he sees</button>${seen}<button class="pill" data-a="remove">Remove ${p}</button>`
-      : p ? `<h1>${S.her.paused ? 'Sharing is paused' : `${p} is watching over you`}</h1><p class="lead">${S.her.paused ? 'He sees nothing of what you write, and he isn’t told that you paused.' : 'He sees what you picked, only for today, and one idea that fits it. If you say nothing, he gets an idea that fits any day.'}</p><button class="pill" style="margin-bottom:8px" data-a="sharing">Choose what he sees</button>${sw}${seen}<button class="pill" data-a="remove">Remove ${p}</button>`
-      : S.code ? `<p class="lead" style="margin:0 0 4px">Only share this with your person</p><div class="secret">${S.code}</div><p class="facts" style="margin:4px 0 16px">Works once, for 24 hours</p><div class="stackb"><button class="pill main" data-a="share">Send code</button><button class="pill" data-a="code">Make a new one</button></div>`
-      : `<h1>Let someone in</h1><p class="lead">Make a secret code and send it to him. He can look, never touch.</p><button class="pill main" data-a="code">Make a secret code</button>`}</div>${this.tabs()}`);
+    this.html(`${this.head('Partner')}<div class="gap"></div><div class="body center">${p && !agreed('sharing') ? `<h1>${p} sees nothing yet</h1><p class="lead">He only gets ideas that fit any day, until you choose what to share.</p><button class="pill main" data-a="code">Choose what he sees</button><button class="pill" style="margin:8px 0" data-a="look">See his screen</button>${seen}<button class="pill" data-a="remove">Remove ${p}</button>`
+      : p ? `<h1>${S.her.paused ? 'Sharing is paused' : S.met?.at === S.joined && S.met?.day === iso(today()) ? `${p} is in` : `${p} is with you`}</h1><p class="lead">${S.her.paused ? 'He sees nothing of what you write, and he isn’t told that you paused.' : 'He sees what you picked, only for today, and a few small ideas that fit it. If you say nothing, they fit any day.'}</p><button class="pill main" style="margin-bottom:8px" data-a="look">See his screen</button><button class="pill" style="margin-bottom:8px" data-a="sharing">Choose what he sees</button>${sw}${seen}<button class="pill" data-a="remove">Remove ${p}</button>`
+      : S.invite ? this.invited()
+      : `<h1>Let someone in</h1><p class="lead">Make a secret code and send it to him. He gets a few small ideas each day, and sees only what you choose.</p><button class="pill main" data-a="code">Make a secret code</button>`}</div>${this.tabs()}`);
     this.stage();
+  }
+  /** Her code: sent or not, waiting, run out, or made on another phone. */
+  invited() {
+    const { code, sent } = S.invite, off = t => `<button class="quiet" data-a="cancel-code">${t}</button>`, fresh = '<button class="quiet" data-a="code">Make a new one</button>', look = '<button class="pill" data-a="look">See what he’ll see</button>';
+    if (!isOpen()) return `<h1>Your code has run out</h1><p class="lead">Nobody has used it. A new one is good for three days.</p><div class="stackb"><button class="pill main" data-a="code">Make a new code</button>${off('Not now')}</div>`;
+    if (!code) return `<h1>Waiting for him</h1><p class="lead">Your code works once, ${goodFor()}. Only the phone you made it on can show it.</p><div class="stackb"><button class="pill main" data-a="code">Make a new one</button>${look}${off('Cancel the code')}</div>`;
+    const secret = `<div class="secret">${code}</div><p class="facts" style="margin:4px 0 16px">Works once, ${goodFor()}</p>`;
+    if (!sent) return `<p class="lead" style="margin:0 0 4px">Only share this with your person</p>${secret}<div class="stackb"><button class="pill main" data-a="share">Send code</button>${look}</div><div class="two">${fresh}${off('Cancel it')}</div>`;
+    const n = S.her.likes.length, ask = !logged() && S.her.sees.includes('mood');
+    return `<h1>Waiting for him</h1>${secret}<div class="card" style="text-align:left"><h2>While you wait: what’s nice for you?</h2><p class="facts" style="margin:0 0 12px">Bo turns it into small ideas. He never sees this list, and you can skip it.</p><div class="opts">${Object.entries(LIKES).map(([k, t]) => `<button class="chip" data-a="like" data-v="${k}" aria-pressed="${S.her.likes.includes(k)}">${t}</button>`).join('')}</div>${n === 1 ? '<p class="facts" style="margin:12px 0 0">One more gives Bo more to work with.</p>' : ''}</div>${ask ? '<div class="card" style="text-align:left"><h2>And how are you today?</h2><p class="facts" style="margin:0 0 12px">If he joins today, his first message can fit.</p><button class="pill" data-a="say">Say how I feel</button></div>' : ''}<div class="stackb"><button class="pill" data-a="share">Send it again</button>${look}</div><div class="two">${fresh}${off('Cancel it')}</div>`;
   }
   sheet(html, label) {
     const s = document.createElement('div');
@@ -360,15 +413,19 @@ class App extends Tracker {
     this.stage();
   }
 
-  him() {
-    const h = S.him, m = MOODS[h.look] || HELLO, n = esc(h.name), sy = h.sym;
+  /** His home. `look`: she is looking at it on her phone, so nothing can be done here and nothing of it is kept. */
+  him(h = S.him, look = false) {
+    const m = MOODS[h.look] || HELLO, n = esc(h.name), sy = h.sym;
     this.wear(m);
-    const tips = [...sy.filter(x => x !== 'flirty').map(x => SYM[x][1]), ...(h.ideas.length ? h.ideas : ['Ask her how her day was. Then listen to the whole answer.'])];
+    const tips = ideasOf(h);
     this.ti = (this.ti || 0) % tips.length;
     // Every idea counts by itself. A new mood brings new ones.
-    const tip = this.mission = tips[this.ti], done = isDone(tip);
-    this.html(`${this.head(h.mood ? `${h.name} is ${m.name.toLowerCase()}` : h.baby ? `${h.name} is expecting` : h.name)}<button class="bubble" data-a="poke" style="margin-top:8px">${esc(message() || 'All quiet. Stay charming.')}</button><div class="gap"></div><div class="body" style="padding-bottom:24px"><div class="mission"><h2><span>A small idea</span><span>${sy.map(x => SYM[x][0]).join(', ')}</span></h2><p>${esc(tip)}</p><button class="hold${done ? ' done' : ''}"><span>${done ? 'Done. Lovely.' : 'Hold when it’s done'}</span></button>${tips.length > 1 || done ? `<div class="two">${done ? '<button class="quiet" data-a="undone">Not done yet</button>' : ''}${tips.length > 1 ? '<button class="quiet" data-a="tip">Another one</button>' : ''}</div>` : ''}</div></div>`);
+    const tip = this.mission = tips[this.ti], done = !look && isDone(tip), title = h.mood ? `${h.name} is ${m.name.toLowerCase()}` : h.baby ? `${h.name} is expecting` : h.name;
+    const top = look ? `<div class="tops"><div class="top"><button class="quiet" data-a="home">Back</button><span class="mine">${S.partner ? `This is ${esc(S.partner)}’s phone today` : 'This is what his phone will show'}</span></div><div class="top"><span>${esc(title)}</span></div></div>` : this.head(title);
+    this.html(`${top}<button class="bubble" data-a="poke" style="margin-top:8px">${esc(message(h.week) || 'A good day for something small.')}</button><div class="gap"></div><div class="body" style="padding-bottom:24px"><div class="mission"><h2><span>A small idea</span><span>${sy.map(x => SYM[x][0]).join(', ')}</span></h2><p>${esc(tip)}</p><button class="hold${done ? ' done' : ''}"${look ? ' disabled' : ''}><span>${done ? 'Done. Lovely.' : 'Hold when it’s done'}</span></button>${tips.length > 1 || done ? `<div class="two">${done ? '<button class="quiet" data-a="undone">Not done yet</button>' : ''}${tips.length > 1 ? '<button class="quiet" data-a="tip">Another one</button>' : ''}</div>` : ''}${look ? '<p class="mine">What he does with it stays with him.</p>' : ''}</div></div>`);
     this.stage();
+    if (look) return;
+    if (!S.hello) this.welcome(tips[0]);
     const b = $('.hold', this.ui);
     let since = 0, note = 0, tries = 0;
     if (done) { b.addEventListener('click', () => this.cheer()); return; }
@@ -386,6 +443,15 @@ class App extends Tracker {
     b.addEventListener('click', e => { if (!e.detail && !tries && b.isConnected) { since = 0; this.finish(); } });
     for (const e of ['pointerup', 'pointerleave', 'pointercancel']) b.addEventListener(e, stop);
     b.addEventListener('contextmenu', e => e.preventDefault());
+  }
+  /** Once, when he comes in: what this is, and what it isn't. */
+  welcome(tip) {
+    const dim = document.createElement('button'), her = esc(S.him.name);
+    dim.className = 'dim';
+    dim.dataset.a = 'hello';
+    dim.setAttribute('aria-label', 'Close');
+    this.ui.append(dim);
+    this.sheet(`<h1>This is Bo</h1><div tabindex="0"><p>He has a few small ideas for you each day. You’ll see what ${her} chooses to tell you and nothing else, and Yules won’t say what she leaves out. There’s no calendar, ever, so nothing you do can be blamed on an app.</p><h2>Here’s the first one</h2><p>${esc(tip)}</p></div><button class="pill main" data-a="hello">Got it</button>`, 'This is Bo').classList.add('text');
   }
   finish() {
     if (!S.him) return;
@@ -468,9 +534,9 @@ class App extends Tracker {
   /** The same for a button on a settings page. The page is drawn again after the last one. */
   put(b, make) {
     return this.run(b, async () => {
-      const mine = this.set(make);
-      await mine;
-      if (this.sets === mine && this.view === 'settings' && !$('.sheet', this.ui)) this.draw();
+      const mine = this.set(make), show = () => { if (this.sets === mine && (this.view === 'settings' || this.view === 'her' && this.tab === 'partner') && !$('.sheet', this.ui)) this.draw(); };
+      try { await mine; } catch (e) { show(); throw e; }       // as it really is
+      show();
     });
   }
   /** For numbers and times that change several times in a row: shown at once, and sent when she has stopped. */
@@ -539,7 +605,13 @@ class App extends Tracker {
       native('askNotifications').catch(() => {});
     }
   }
-  async inside(first) { this.day = null; this.tab = 'cycle'; this.go('her'); if (first) native('askNotifications'); }
+  async inside(first) { this.day = null; this.tab = 'cycle'; this.go('her'); this.greet(); if (first) native('askNotifications'); }
+  /** A new code. It is kept on this phone at once: the server can't show it again. */
+  async invite() {
+    S.invite = { code: await api.hers('rpc/create_invite', { method: 'POST', body: {} }), until: null, sent: false };
+    this.kv += 7;
+    await keepHer();
+  }
 
   act(a, v, b) {
     const u = this.ui, value = n => $(`input[name=${n}]`, u)?.value.trim() || '', post = 'resolution=merge-duplicates,return=minimal';
@@ -570,7 +642,7 @@ class App extends Tracker {
         return this.run(b, async () => {
           if (expecting()) await api.hers('profiles?name=not.is.null', { method: 'PATCH', body: { share_pregnancy: this.choice.has('pregnancy') }, prefer: 'return=minimal' });
           await this.decide('sharing', true, [...this.choice].filter(k => k !== 'pregnancy'));
-          if (!S.partner) { S.code = await api.hers('rpc/create_invite', { method: 'POST', body: {} }); this.kv += 7; }
+          if (!S.partner) await this.invite();
           await fetchHer();
           this.tab = 'partner'; this.go('her');
         });
@@ -579,7 +651,9 @@ class App extends Tracker {
         return this.run(b, async () => { await this.decide('sharing', false); await fetchHer(); this.tab = 'partner'; this.go('her'); });
       case 'sharing': this.page = 'sharing'; return this.go('settings');
       case 'pause': return this.put(b, () => ({ paused: !S.her.paused }));
-      case 'like': return this.put(b, () => ({ likes: S.her.likes.includes(v) ? S.her.likes.filter(k => k !== v) : [...S.her.likes, v] }));
+      case 'like':
+        if (b.matches?.('.chip')) b.setAttribute('aria-pressed', b.getAttribute('aria-pressed') !== 'true');
+        return this.put(b, () => ({ likes: S.her.likes.includes(v) ? S.her.likes.filter(k => k !== v) : [...S.her.likes, v] }));
       case 'see': return this.put(b, () => v === 'pregnancy' ? { share_pregnancy: !S.her.shares } : { shares: S.her.sees.includes(v) ? S.her.sees.filter(k => k !== v) : [...S.her.sees, v] });
       case 'join': this.be(1); return this.go('join');
       case 'back': this.be(0); return this.go('welcome');
@@ -708,13 +782,33 @@ class App extends Tracker {
         return this.run(b, async () => { await api.hers('profiles?name=not.is.null', { method: 'PATCH', body: { cheeky: !S.cheeky }, prefer: 'return=minimal' }); await fetchHer(); b.setAttribute('aria-checked', S.cheeky); });
       case 'code':
         if (!agreed('sharing')) { this.choice = null; return this.go('choose'); }
-        return this.run(b, async () => { S.code = await api.hers('rpc/create_invite', { method: 'POST', body: {} }); this.kv += 7; this.draw(); });
-      case 'share': return void native('share', `Your secret code for Yules: ${S.code}\nIt works once, for 24 hours.`);
+        return this.run(b, async () => {
+          await this.invite();
+          await fetchHer().catch(e => { if (e.kind === 'signedout') throw e; });       // only the hour is missing then
+          if (this.view === 'her') this.draw();
+        });
+      case 'share':
+        if (!S.invite?.code) return;
+        native('share', invitation()).catch(() => {});
+        if (!S.invite.sent) { S.invite.sent = true; keepHer(); this.draw(); }
+        return;
+      case 'cancel-code':
+        return this.run(b, async () => { await api.hers('invites?expires_at=not.is.null', { method: 'DELETE' }); S.invite = null; if (this.view === 'her') this.draw(); fetchHer().catch(() => {}); });
+      case 'say': this.f = null; return this.go('feel');
+      case 'look':
+        return this.run(b, async () => {
+          const v = await api.hers('rpc/his_screen', { method: 'POST', body: { p_today: iso(today()) } });
+          if (!v) throw new Trouble('offline', 'No connection. Try again in a moment.');
+          if (this.view !== 'her' || !S.her) return;       // she has gone on meanwhile
+          S.peek = asHim(v);
+          this.go('peek');
+        });
+      case 'hello': S.hello = true; save('hello', true); this.draw(); return this.perform();
       case 'remove':
-        return this.run(b, async () => { await api.hers('partners?name=not.is.null', { method: 'DELETE' }); S.partner = null; S.code = null; S.consent = { ...S.consent, sharing: null }; this.draw(); fetchHer().catch(() => {}); });
+        return this.run(b, async () => { await api.hers('partners?name=not.is.null', { method: 'DELETE' }); S.partner = S.joined = S.invite = null; S.consent = { ...S.consent, sharing: null }; this.draw(); fetchHer().catch(() => {}); });
       case 'poke': return this.perform();
       case 'undone': S.done = { day: iso(today()), tips: (S.done?.tips || []).filter(t => t !== this.mission) }; this.done = JSON.stringify(S.done); save('done', S.done); return this.him();
-      case 'tip': this.ti++; return this.him();
+      case 'tip': this.ti++; return this.draw();
       case 'shut': for (const x of u.querySelectorAll('.dim,.sheet')) x.remove(); for (const x of u.children) x.inert = false; return this.view === 'settings' ? this.draw() : undefined;
       case 'quiet': S.quiet = S.quiet === false; save('quiet', S.quiet); b.setAttribute('aria-checked', S.quiet); return void publish();
       case 'leave':
@@ -772,7 +866,7 @@ function inset(top, bottom, left = 0, right = 0) { for (const [k, v] of Object.e
 let last = 0, saved = 0, isDrawing = false, seen = 0;
 /** Android's back: closes what is open, or goes one page back. False: there is nothing to go back to. */
 window.back = () => {
-  const b = $('.sheet [data-a=shut],.sheet [data-a=notyet]', app.ui) || $('.top .quiet:first-child:not(.wait):not([data-a=settings])', app.ui);
+  const b = $('.sheet [data-a=shut],.sheet [data-a=notyet],.sheet [data-a=hello]', app.ui) || $('.top .quiet:first-child:not(.wait):not([data-a=settings])', app.ui);
   b?.click();
   return !!b;
 };
@@ -820,12 +914,13 @@ function newDay() {
   if (!app.shownDay || app.shownDay === iso(today())) return;
   app.day = null;
   if (app.view === 'feel') { app.f = null; app.go('her'); }       // yesterday's answer isn't today's
+  else if (app.view === 'peek') app.go('her');       // that was yesterday's
   else if (['her', 'him', 'settings'].includes(app.view) && !$('.sheet', app.ui) && !/INPUT|TEXTAREA/.test(document.activeElement?.tagName)) app.draw();
 }
 document.addEventListener('visibilitychange', () => { document.hidden ? app.flush() : awake(); });
 window.addEventListener('online', awake);
 // Looking for news by itself doesn't count as a touch: Pip may fall asleep meanwhile.
-setInterval(() => { if (document.hidden) return; newDay(); if (S.token || S.code || (waiting().length && Date.now() >= again.at)) app.refresh(); }, 20000);
+setInterval(() => { if (document.hidden) return; newDay(); if (S.token || (isOpen() && !S.partner) || (waiting().length && Date.now() >= again.at)) app.refresh(); }, 20000);
 app.go('waiting');
 // Whoever has a login or a key is never sent back to the beginning.
 app.start().catch(e => { console.error(e); app.go(api.session || S.token ? 'offline' : 'welcome'); });

@@ -62,3 +62,29 @@ test('a wrong code is told in plain words', async () => {
   const page = load(() => [403, { error_code: 'otp_expired' }]);
   assert.match(await page.run(`api.reset('a@example.com', '1', 'x').catch(e => e.message)`), /wrong or too old/);
 });
+
+const row = until => ({ profiles: [{ name: 'Ana', cycle_length: 28, period_length: 5, shares: ['mood'], paused: false }], periods: [{ start_date: '2026-12-20', end_date: null }], invites: until ? [{ expires_at: until }] : [] });
+test('her code: kept on her phone, and dropped once it is used, cancelled or replaced', async () => {
+  const until = new Date(Date.now() + 2 * 864e5).toISOString(), other = new Date(Date.now() + 2.9 * 864e5).toISOString();
+  let rows = row(until);
+  const page = load(p => [200, rows[p.match(/v1\/(\w+)/)?.[1]] || []], { session });
+  page.run(`api.session = { id: 'u1' }; S.invite = { code: 'ABCDE-FGH23', until: null, sent: false }`);
+  await page.run('fetchHer()');
+  assert.deepEqual([page.run('S.invite.code'), page.run('S.invite.until')], ['ABCDE-FGH23', until]);
+  assert.equal(page.kept('her').invite.code, 'ABCDE-FGH23');
+  const reminders = JSON.parse(page.run(`JSON.stringify(plan().extra.filter(x => x.text.startsWith('Your code')))`));
+  assert.equal(reminders.length, 1);
+  assert.equal(reminders[0].day, page.run(`iso(plus(midnight('${until}'), -1))`));
+  // Made anew on another phone: this one no longer shows letters that open nothing.
+  rows = row(other);
+  await page.run('fetchHer()');
+  assert.deepEqual([page.run('S.invite.code'), page.run('S.invite.until')], [null, other]);
+  rows = row(null);
+  await page.run('fetchHer()');
+  assert.equal(page.run('S.invite'), null);
+  assert.equal(page.run(`plan().extra.some(x => x.text.startsWith('Your code'))`), false);
+  // Run out: nobody is reminded any more.
+  page.run(`S.invite = { code: 'ABCDE-FGH23', until: '2026-01-01T00:00:00Z', sent: true }`);
+  assert.equal(page.run('isOpen()'), false);
+  assert.equal(page.run(`plan().extra.some(x => x.text.startsWith('Your code'))`), false);
+});

@@ -7,7 +7,7 @@ export const ago = n => { const d = new Date(Date.now() - n * DAY); return `${d.
 const MOODS = ['happy', 'energetic', 'calm', 'sensitive', 'irritated', 'tired'], EMPTY = { mood: null, symptoms: [], flow: null, intimacy: null, pill: false, mucus: null, weight: null, temperature: null, note: null };
 
 export function world(rnd) {
-  const pick = list => list[Math.floor(rnd() * list.length)], w = { bad: 0, days: new Map(), periods: [], profile: null, partner: null, consents: [], seen: new Set() };
+  const pick = list => list[Math.floor(rnd() * list.length)], w = { bad: 0, days: new Map(), periods: [], profile: null, partner: null, consents: [], invite: null, seen: new Set() };
   const fresh = () => ({ name: 'Ana', cycle_length: 28, period_length: 5, cheeky: true, learns: true, reminders: {}, theme: 'mood', due_date: null, share_pregnancy: false, shares: ['mood'], paused: false, likes: [] });
   if (rnd() < .8) {
     w.profile = fresh();
@@ -15,7 +15,7 @@ export function world(rnd) {
     for (let i = 0, n = 1 + Math.floor(rnd() * 25); i < n; i++) { w.periods.unshift({ start_date: ago(d), end_date: rnd() < .8 && d > 4 ? ago(d - 4) : null }); d += 21 + Math.floor(rnd() * 16) + (rnd() < .05 ? 80 : 0); }
     for (let i = 0; i < d; i++) if (rnd() < .6) w.days.set(ago(i), { ...EMPTY, mood: pick([...MOODS, null]), symptoms: rnd() < .3 ? ['cramps', pick(['flirty', 'headache', 'hot'])] : [], weight: rnd() < .2 ? 60 + rnd() * 5 : null, note: rnd() < .1 ? '<b>"quoted" & more</b>' : null });
     if (rnd() < .8) w.consents.push({ what: 'health', version: VERSION, given: true, at: new Date().toISOString() });
-    if (rnd() < .7) w.partner = { name: pick(['Tom', '<i>O’Neil & "Co"</i>', 'A very long name that goes on and on and']), last_seen: new Date().toISOString() };
+    if (rnd() < .7) w.partner = { name: pick(['Tom', '<i>O’Neil & "Co"</i>', 'A very long name that goes on and on and']), last_seen: new Date().toISOString(), joined_at: new Date(Date.now() - rnd() * 30 * DAY).toISOString() };
     if (w.partner && rnd() < .8) w.consents.push({ what: 'sharing', version: VERSION, given: true, at: new Date().toISOString() });
     if (rnd() < .2) w.profile.due_date = ago(-Math.floor(rnd() * 300) + 20);
   }
@@ -26,7 +26,9 @@ export function world(rnd) {
     periods: () => w.periods, day_logs: () => [...w.days].filter(([, e]) => e).map(([day, e]) => ({ day, ...e })).sort((a, b) => a.day < b.day ? 1 : -1).slice(0, 1000),
     partners: (b, method) => { if (method === 'DELETE') { w.partner = null; w.consents.unshift({ what: 'sharing', version: 'removed', given: false, at: new Date().toISOString() }); } return w.partner ? [w.partner] : []; },
     consents: () => w.consents, decide: b => { w.consents.unshift({ what: b.p_what, version: b.p_version, given: b.p_given, at: new Date().toISOString() }); if (b.p_shares) w.profile.shares = b.p_shares; return null; },
-    create_invite: () => 'ABCDE-FGH23', my_week: () => Array.from({ length: 14 }, (_, n) => ({ day: ago(-n), text: 'Hello.' })),
+    create_invite: () => { w.invite = new Date(Date.now() + 3 * DAY).toISOString(); return 'ABCDE-FGH23'; },
+    invites: (b, method) => { if (method === 'DELETE') w.invite = null; return w.invite ? [{ expires_at: w.invite }] : []; },
+    his_screen: () => ({ ...view(), renew: undefined }), my_week: () => Array.from({ length: 14 }, (_, n) => ({ day: ago(-n), text: 'Hello.' })),
     record_period: b => { w.periods = [...w.periods.filter(p => Math.abs(new Date(p.start_date) - new Date(b.p_start)) >= 15 * DAY), { start_date: b.p_start, end_date: b.p_end || null }].sort((x, y) => x.start_date < y.start_date ? -1 : 1); return null; },
     delete_account: () => { Object.assign(w, { profile: null, periods: [], partner: null, consents: [] }); w.days.clear(); return null; },
     apply_changes: b => b.p_changes.map(c => {
@@ -39,8 +41,9 @@ export function world(rnd) {
     }),
     'tell-partner': () => ({ state: pick(['sent', 'known', 'nobody', 'unreachable', 'nothing', 'night', 'notready', 'failed']) }),
     redeem_invite: () => rnd() < .7 ? 'b'.repeat(64) : null, partner_leave: () => null, partner_key: () => true,
-    partner_view: () => { const e = log(ago(0)); return rnd() < .02 ? null : { name: 'Ana', mood: e.mood, from_her: !!e.mood, symptoms: e.symptoms, expecting: false, renew: rnd() < .1, ideas: pick([[], ['One.'], ['One.', 'Two.', 'Three.']]), week: [{ day: ago(0), text: pick(['Hello.', 'Small things count double.']) }] }; },
+    partner_view: () => rnd() < .02 ? null : view(),
   };
+  const view = () => { const e = log(ago(0)); return { name: 'Ana', mood: e.mood, from_her: !!e.mood, symptoms: e.symptoms, expecting: false, renew: rnd() < .1, ideas: pick([[], ['One.'], ['One.', 'Two.', 'Three.']]), week: [{ day: ago(0), text: pick(['Hello.', 'Small things count double.']) }] }; };
   const session = () => ({ access_token: 'a' + rnd(), refresh_token: 'r' + rnd(), expires_in: 3600, user: { id: 'u1' } });
   w.answers = answers;
   return w;

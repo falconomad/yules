@@ -41,7 +41,7 @@ async function open(kept, slow = 60) {
   await page.waitForFunction(() => ['her', 'him'].includes(app.view) && !app.fetching);
   return { w, page, close: () => context.close() };
 }
-const her = { session: { access: 'a', refresh: 'r', until: 9e15, id: 'u1' } }, him = { token: 'a'.repeat(64) };
+const her = { session: { access: 'a', refresh: 'r', until: 9e15, id: 'u1' } }, him = { token: 'a'.repeat(64), hello: true };
 const view = (mood, text) => ({ name: 'Ana', mood, from_her: !!mood, symptoms: [], expecting: false, renew: false, ideas: ['One.'], week: [{ day: '2000-01-01', text }] });
 
 await Promise.all([
@@ -89,6 +89,54 @@ await Promise.all([
     ok(await page.evaluate(() => !isDrawing && app.el.classList.contains('rests')), 'looking for news keeps the drawing going');
     await page.mouse.click(200, 300);
     ok(await page.evaluate(() => isDrawing), 'a touch doesn’t wake it');
+    await close();
+  },
+  // He joins while she waits: she hears it once, wherever she is, and the code is gone.
+  async () => {
+    const { w, page, close } = await open(her), refresh = () => page.evaluate(() => app.refresh()), told = () => page.evaluate(() => app.banner.classList.contains('in') && app.banner.innerText);
+    w.partner = null;
+    await refresh();
+    ok(!await told(), 'somebody is announced although nobody has joined');
+    await page.evaluate(async () => { S.consent.sharing = { version: VERSION.sharing, given: true }; app.tab = 'partner'; app.go('her'); });
+    await page.evaluate(() => app.invite().then(fetchHer));
+    ok(await page.evaluate(() => S.invite?.code === 'ABCDE-FGH23' && !!S.invite.until && plan().extra.filter(x => x.text.startsWith('Your code')).length === 1), 'no code, or not exactly one reminder');
+    // An answer from before the code was made must not take it away.
+    let late;
+    const invites = w.answers.invites;
+    w.answers.invites = () => new Promise(done => { late = () => done([]); });
+    await page.evaluate(() => { app.refresh(); });
+    while (!late) await new Promise(done => setTimeout(done, 20));
+    w.answers.invites = invites;
+    await page.evaluate(() => app.invite());
+    late();
+    await page.waitForFunction(() => !app.fetching);
+    ok(await page.evaluate(() => !!S.invite?.code), 'a late answer takes her new code away');
+    w.invite = null;
+    w.partner = { name: 'Tom', last_seen: new Date().toISOString(), joined_at: new Date(await page.evaluate(() => Date.now())).toISOString() };
+    await refresh();
+    ok((await told() || '').startsWith('Tom is in'), 'nobody tells her that he has joined: ' + await told());
+    ok(await page.evaluate(() => !S.invite && app.ui.innerText.includes('Tom is in') && !plan().extra.some(x => x.text.startsWith('Your code'))), 'the page still waits, or she is still reminded');
+    await page.evaluate(() => app.banner.classList.remove('in'));
+    await refresh();
+    ok(!await told(), 'she is told twice');
+    await page.clock.fastForward(11 * 60000);
+    await page.waitForFunction(() => app.ui.innerText.includes('Tom is with you'), null, { timeout: 5000 }).catch(() => ok(false, 'the next day he is still new'));
+    await close();
+  },
+  // The connection fails while she marks what is nice for her: the page shows what is really saved.
+  async () => {
+    const { w, page, close } = await open(her), pressed = () => page.evaluate(() => [...app.ui.querySelectorAll('[data-a=like][aria-pressed=true]')].map(b => b.dataset.v).join());
+    w.partner = null;
+    w.invite = new Date(Date.now() + 2 * 864e5).toISOString();
+    await page.evaluate(until => { S.invite = { code: 'ABCDE-FGH23', until, sent: true }; app.tab = 'partner'; return fetchHer().then(() => app.go('her')); }, w.invite);
+    const profiles = w.answers.profiles, tap = v => page.evaluate(v => app.ui.querySelector(`[data-a=like][data-v=${v}]`).click(), v);
+    await tap('tea'); await tap('hugs');
+    await page.waitForFunction(() => !app.jobs.size);
+    ok(await pressed() === 'tea,hugs' && w.profile.likes.join() === 'tea,hugs', 'two quick marks: ' + await pressed() + ' / ' + w.profile.likes);
+    w.answers.profiles = b => { if (b) throw new Error('gone'); return profiles(); };
+    await tap('film');
+    await page.waitForFunction(() => !app.jobs.size);
+    ok(await pressed() === 'tea,hugs', 'a mark that wasn’t saved stays: ' + await pressed());
     await close();
   },
   // Signing out or leaving while news is still on its way: a late answer must not bring anything back.
