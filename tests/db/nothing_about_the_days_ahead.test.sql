@@ -4,5 +4,5 @@ do $$ declare id uuid := pg_temp.couple(3); w jsonb; begin
   w := pg_temp.his() -> 'week';
   perform pg_temp.ok(jsonb_array_length(w) = 7 and w -> 0 ->> 'day' = current_date::text, 'the installed apps need seven days, starting today');
   perform pg_temp.ok((select count(distinct x ->> 'text') from jsonb_array_elements(w) with ordinality t(x, n) where n > 1) = 1, 'the days ahead differ');
-  perform pg_temp.ok(not exists (select 1 from jsonb_array_elements(w) with ordinality t(x, n) join public.messages m on replace(m.him, '{her}', 'Ana') = x ->> 'text' where n > 1), 'a day ahead carries a message made for a mood');
+  perform pg_temp.ok(not exists (select 1 from jsonb_array_elements(w) with ordinality t(x, n) where n > 1 and pg_temp.about(x ->> 'text') is not null), 'a day ahead carries a message made for a mood');
 end $$;

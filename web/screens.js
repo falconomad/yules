@@ -30,7 +30,7 @@ function plan() {
     }
     return { role: 'her', name: S.her.name, ...clock(r.morning.at), morning: r.morning.on, ...discreet(), sign: '', days: S.week.map(d => { const e = S.days[d.day]; return { day: d.day, text: d.text, mood: e?.sym?.includes('flirty') ? 'flirty' : e?.mood || null }; }), extra, daily: r.pill.on ? [{ id: 'pill', ...clock(r.pill.at), text: 'Time for your pill.' }] : [], ...(agreed('health') && { quick: { to: sees('mood') ? S.partner : null } }) };
   }
-  if (S.him) return { role: 'him', name: S.him.name, ...clock(S.his.at), morning: S.his.on, ...discreet(), sign: S.him.sign, days: S.week.map(d => ({ day: d.day, text: d.text, mood: d.day === iso(today()) ? S.him.look : null })), extra: [], daily: [] };
+  if (S.him) return { role: 'him', name: S.him.name, ...clock(S.his.at), morning: S.his.on, ...discreet(), sign: S.him.sign, days: S.week.map(d => ({ day: d.day, text: d.text, ...(d.day === iso(today()) ? { mood: S.him.look, idea: S.him.ideas?.[0] || null } : { mood: null }) })), extra: [], daily: [] };
   return null;
 }
 const publish = () => native('plan', plan()).catch(() => {});
@@ -89,7 +89,7 @@ async function empty() {
 /** His phone was told something else a moment ago, so this news had to wait. */
 async function tellHim() { if (sees('mood') && await api.tell(iso(today())) === 'busy') setTimeout(tellHim, 21000); }
 const keepHer = () => save('her', { her: { ...S.her, periods: S.her.periods.map(p => ({ s: iso(p.s), e: p.e && iso(p.e) })), due: S.her.due && iso(S.her.due) }, cheeky: S.cheeky, theme: S.theme, days: S.days, partner: S.partner, seen: S.seen, consent: S.consent, week: S.week });
-const readHer = o => { Object.assign(S, o, { her: { sees: [], ...o.her, periods: o.her.periods.map(p => ({ s: day(p.s), e: p.e ? day(p.e) : null })), due: o.her.due ? day(o.her.due) : null } }); };
+const readHer = o => { Object.assign(S, o, { her: { sees: [], likes: [], ...o.her, periods: o.her.periods.map(p => ({ s: day(p.s), e: p.e ? day(p.e) : null })), due: o.her.due ? day(o.her.due) : null } }); };
 
 /* ---- Fetching ---- */
 /** The server hands out at most 1,000 days at once. */
@@ -106,14 +106,14 @@ async function fetchHer() {
   const turn = S.turn = (S.turn || 0) + 1;
   await empty();
   const now = iso(today()), [p, s, l, x, w, y] = await Promise.all([
-    api.hers('profiles?select=name,cycle_length,period_length,cheeky,learns,reminders,theme,due_date,share_pregnancy,shares,paused'), api.hers('periods?select=start_date,end_date&order=start_date'),
+    api.hers('profiles?select=name,cycle_length,period_length,cheeky,learns,reminders,theme,due_date,share_pregnancy,shares,paused,likes'), api.hers('periods?select=start_date,end_date&order=start_date'),
     allDays(), api.hers('partners?select=name,last_seen'),
     api.hers('rpc/my_week', { method: 'POST', body: { p_today: now } }), api.hers('consents?select=what,version,given,at&order=id.desc&limit=100')]);
   S.consent = Object.fromEntries([...y].reverse().map(({ what, ...c }) => [what, c]));      // the newest of each counts
   if (!p.length || !s.length) { S.half = p[0]?.name; return false; }
   if (turn !== S.turn && S.her) return true; // a later round has newer answers
   const f = p[0];
-  S.her = { name: f.name, L: f.cycle_length, P: f.period_length, learns: f.learns, rem: f.reminders, due: f.due_date ? day(f.due_date) : null, shares: f.share_pregnancy, sees: f.shares, paused: f.paused, periods: s.map(x => ({ s: day(x.start_date), e: x.end_date ? day(x.end_date) : null })) };
+  S.her = { name: f.name, L: f.cycle_length, P: f.period_length, learns: f.learns, rem: f.reminders, due: f.due_date ? day(f.due_date) : null, shares: f.share_pregnancy, sees: f.shares, paused: f.paused, likes: f.likes || [], periods: s.map(x => ({ s: day(x.start_date), e: x.end_date ? day(x.end_date) : null })) };
   S.cheeky = f.cheeky;
   S.theme = f.theme;
   S.days = Object.fromEntries(l.map(({ day: d, ...e }) => [d, unrow(e)]).filter(([, e]) => !isEmpty(e)));
@@ -129,7 +129,7 @@ async function fetchHer() {
 function takeHim(v) {
   // Only what she said herself. An older answer may still hold an estimate, and that is not for him.
   const flirty = v.symptoms.includes('flirty'), mood = v.from_her ? v.mood : null;
-  S.him = { name: v.name, mood, look: flirty ? 'flirty' : mood, baby: v.expecting, sym: v.symptoms, sign: [mood, v.from_her, v.symptoms].join() };
+  S.him = { name: v.name, mood, look: flirty ? 'flirty' : mood, baby: v.expecting, sym: v.symptoms, ideas: v.ideas || [], sign: [mood, v.from_her, v.symptoms].join() };
   S.week = v.week;
 }
 /** False: she has removed him. */
@@ -314,11 +314,11 @@ class App extends Tracker {
   him() {
     const h = S.him, m = MOODS[h.look] || HELLO, n = esc(h.name), sy = h.sym;
     this.wear(m);
-    const tips = [...sy.filter(x => x !== 'flirty').map(x => SYM[x][1]), h.look ? m.tip : h.baby ? 'Ask what would make today easier. Then do exactly that.' : 'Ask her how her day was. Then listen to the whole answer.'];
+    const tips = [...sy.filter(x => x !== 'flirty').map(x => SYM[x][1]), ...(h.ideas.length ? h.ideas : ['Ask her how her day was. Then listen to the whole answer.'])];
     this.ti = (this.ti || 0) % tips.length;
-    // Every mission counts by itself. A new mood brings a new one.
+    // Every idea counts by itself. A new mood brings new ones.
     const tip = this.mission = tips[this.ti], done = isDone(tip);
-    this.html(`${this.head(h.mood ? `${h.name} is ${m.name.toLowerCase()}` : h.baby ? `${h.name} is expecting` : h.name)}<button class="bubble" data-a="poke" style="margin-top:8px">${esc(message() || 'All quiet. Stay charming.')}</button><div class="gap"></div><div class="body" style="padding-bottom:26px"><div class="mission"><h2><span>Today’s mission</span><span>${sy.map(x => SYM[x][0]).join(', ')}</span></h2><p>${tip}</p><button class="hold${done ? ' done' : ''}"><span>${done ? 'Mission done. Legend.' : 'Hold when it’s done'}</span></button>${tips.length > 1 || done ? `<div class="two">${done ? '<button class="quiet" data-a="undone">Not done yet</button>' : ''}${tips.length > 1 ? '<button class="quiet" data-a="tip">Another one</button>' : ''}</div>` : ''}</div></div>`);
+    this.html(`${this.head(h.mood ? `${h.name} is ${m.name.toLowerCase()}` : h.baby ? `${h.name} is expecting` : h.name)}<button class="bubble" data-a="poke" style="margin-top:8px">${esc(message() || 'All quiet. Stay charming.')}</button><div class="gap"></div><div class="body" style="padding-bottom:26px"><div class="mission"><h2><span>A small idea</span><span>${sy.map(x => SYM[x][0]).join(', ')}</span></h2><p>${esc(tip)}</p><button class="hold${done ? ' done' : ''}"><span>${done ? 'Done. Lovely.' : 'Hold when it’s done'}</span></button>${tips.length > 1 || done ? `<div class="two">${done ? '<button class="quiet" data-a="undone">Not done yet</button>' : ''}${tips.length > 1 ? '<button class="quiet" data-a="tip">Another one</button>' : ''}</div>` : ''}</div></div>`);
     this.stage();
     const b = $('.hold', this.ui);
     let since = 0, note = 0;
@@ -460,6 +460,7 @@ class App extends Tracker {
         return this.run(b, async () => { await this.decide('sharing', false); await fetchHer(); this.tab = 'partner'; this.go('her'); });
       case 'sharing': this.page = 'sharing'; return this.go('settings');
       case 'pause': return this.run(b, async () => { await this.set({ paused: !S.her.paused }); this.draw(); });
+      case 'like': return this.run(b, async () => { await this.set({ likes: S.her.likes.includes(v) ? S.her.likes.filter(k => k !== v) : [...S.her.likes, v] }); this.draw(); });
       case 'see': return this.run(b, async () => { await this.set(v === 'pregnancy' ? { share_pregnancy: !S.her.shares } : { shares: S.her.sees.includes(v) ? S.her.sees.filter(k => k !== v) : [...S.her.sees, v] }); this.draw(); });
       case 'join': this.be(1); return this.go('join');
       case 'back': this.be(0); return this.go('welcome');

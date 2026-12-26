@@ -7,6 +7,8 @@ struct Plan: Codable, Equatable {
         var day: String
         var text: String?
         var mood: String?
+        /// One small idea for him, only for today.
+        var idea: String?
     }
     struct Extra: Codable, Equatable {
         var day: String

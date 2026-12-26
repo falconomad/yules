@@ -22,7 +22,7 @@ object Store {
 
 /** What the page worked out for the coming days. Notifications and widgets are made from it. */
 class Plan(val json: JSONObject) {
-    class Line(val day: String, val hour: Int, val minute: Int, val text: String?, val mood: String?) {
+    class Line(val day: String, val hour: Int, val minute: Int, val text: String?, val mood: String?, val idea: String? = null) {
         /** When it is due, in this phone's time. */
         val time: Long
             get() {
@@ -44,6 +44,8 @@ class Plan(val json: JSONObject) {
     val morning = json.optBoolean("morning", true)
     private val hour = json.optInt("hour", 9)
     private val minute = json.optInt("minute", 0)
+    /** Minutes after midnight, or null if he wants no message in the morning. */
+    val bell get() = if (morning) hour * 60 + minute else null
     val days = lines("days", hour, minute)
     val extra = lines("extra", hour, 0)
 
@@ -68,7 +70,7 @@ class Plan(val json: JSONObject) {
 
     private fun lines(name: String, hour: Int, minute: Int): List<Line> {
         val list = json.optJSONArray(name) ?: JSONArray()
-        return (0 until list.length()).map { list.getJSONObject(it) }.map { Line(it.getString("day"), it.optInt("hour", hour), it.optInt("minute", minute), it.text("text"), it.text("mood")) }
+        return (0 until list.length()).map { list.getJSONObject(it) }.map { Line(it.getString("day"), it.optInt("hour", hour), it.optInt("minute", minute), it.text("text"), it.text("mood"), it.text("idea")) }
     }
 
     companion object {
@@ -97,6 +99,7 @@ object Server {
             val mood = with(Plan) { view.text("mood") }
             val week = view.getJSONArray("week")
             for (i in 0 until week.length()) week.getJSONObject(i).put("mood", if (i > 0) JSONObject.NULL else if ("flirty" in symptoms) "flirty" else mood ?: JSONObject.NULL)
+            view.optJSONArray("ideas")?.optString(0)?.ifEmpty { null }?.let { week.optJSONObject(0)?.put("idea", it) }
             // The same text as `sign` in screens.js.
             val sign = listOf(mood ?: "", view.getBoolean("from_her").toString(), symptoms.joinToString(",")).joinToString(",")
             Store.write(context, "plan", old.json.put("name", view.getString("name")).put("days", week).put("sign", sign).toString())
@@ -108,8 +111,8 @@ object Server {
     fun token(context: Context): String? = Store.read(context, "token")?.let { JSONTokener(it).nextValue() as? String }
 
     /** Tells the server where this phone can be reached at once. */
-    fun register(token: String, push: String, hidden: Boolean) =
-        call("partner_device", JSONObject().put("p_token", token).put("p_kind", "fcm").put("p_push", push).put("p_hidden", hidden)) != null
+    fun register(token: String, push: String, hidden: Boolean, zone: String, morning: Int?) =
+        call("partner_device", JSONObject().put("p_token", token).put("p_kind", "fcm").put("p_push", push).put("p_hidden", hidden).put("p_zone", zone).put("p_morning", morning ?: JSONObject.NULL)) != null
 
     /** The answer as text, or null if there was none. */
     private fun call(name: String, body: JSONObject): String? {

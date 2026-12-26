@@ -7,8 +7,9 @@ A cycle app for couples. She enters one date and Pip acts out the mood of every 
 | `web/` | The screens and the characters. Both apps use this same folder. |
 | `ios/` | iPhone app and widget. Open `ios/Yules.xcodeproj` in Xcode. |
 | `app/` | Android app and widget. Open this whole folder in Android Studio. |
-| `supabase/migrations/` | The database, step by step. All of it is live, except the last two: see below. |
-| `supabase/functions/tell-partner/` | Tells his phone at once when she says how she feels. Already live. |
+| `supabase/migrations/` | The database, step by step. All of it is live, except the last three: see below. |
+| `supabase/functions/tell-partner/` | Tells his phone at once when she says how she feels. An older version is live. |
+| `supabase/functions/good-morning/` | Wakes his phone before his morning message, without a word. Not live yet. |
 | `design/` | The approved prototype. |
 | `tests/` | Checks for the database, the page and the syncing of both apps. GitHub runs them for every pull request. |
 
@@ -41,6 +42,11 @@ A cycle app for couples. She enters one date and Pip acts out the mood of every 
 - The daily messages live in the table `messages`. Change them there and no app update is needed.
 - If Pip or Bo change their look, the pictures for widgets and notifications have to be made again (`ios/Shared/Characters.xcassets`, `app/src/main/res/drawable-nodpi`).
 
+## His messages and ideas
+- Every line is in `supabase/migrations/20261226030000_his_daily_experience.sql`, as an opening, a closing or an idea for a situation. New lines need no app update. The rules for them: suggest, never order; never explain her by her cycle; always leave room for a no.
+- The server remembers for 60 days which lines he got, so that no message comes back earlier. It chooses only from what he may see. On a day she keeps to herself he gets the same as on a day she writes nothing.
+- She can mark what she likes under Settings. It decides which ideas he gets, and he never sees the list.
+
 ## One-tap check-in
 - Each morning Pip asks "How are you today?" in a notification and in her widget. One tap on a face is the whole answer, and Yules stays closed. On an iPhone, hold the notification to see the faces.
 - The answer is written down at once and held for ten seconds with an "Undo". Then the phone sends it, and tells him if she shares her mood. Without a connection it waits like everything else.
@@ -69,8 +75,23 @@ A cycle app for couples. She enters one date and Pip acts out the mood of every 
 - Notifications on both phones only say that there is something new, until the person switches "Hide text in notifications" off. Widgets keep their words unless the person switches it on.
 - Logins are in the iPhone's keychain, and in private app storage on Android. Neither is backed up.
 
-## Put `consent_and_sharing` and `no_estimates_on_the_server` live
-Do this, in this order, right before the new app is installed on her phone, not earlier. From then on he gets only neutral ideas until she has agreed in the new app, and the old app can't ask her. The new app doesn't work without the first one.
+## Turn on the morning push
+His phone shows his morning message by itself. The push only makes sure that it is today's, even if he hasn't opened Yules for days. It carries no text, and everybody gets it, whatever she wrote. Do this after `his_daily_experience` is live and the keys for instant messages are in place.
+
+1. Deploy `tell-partner` and `good-morning` with the folder `_shared`, `good-morning` without the login check: `supabase functions deploy good-morning --no-verify-jwt`.
+2. Make a random secret of at least 32 letters. Add it as `MORNING_KEY` under Edge Functions, Secrets, and as `morning_key` under Database, Vault.
+3. Run this in the SQL editor:
+
+```sql
+create extension if not exists pg_cron;
+create extension if not exists pg_net;
+select cron.schedule('good-morning', '*/15 * * * *', $$
+  select net.http_post(url := 'https://zxsysxgihnlxcgnanhbu.supabase.co/functions/v1/good-morning',
+    headers := jsonb_build_object('x-morning-key', (select decrypted_secret from vault.decrypted_secrets where name = 'morning_key'))) $$);
+```
+
+## Put `consent_and_sharing`, `no_estimates_on_the_server` and `his_daily_experience` live
+Do this, in this order, right before the new app is installed on her phone, not earlier. From then on he gets only neutral ideas until she has agreed in the new app, and the old app can't ask her. The new app doesn't work without them.
 
 ## Turn on the forgotten password
 Yules asks for a code, but Supabase only sends a link by default.

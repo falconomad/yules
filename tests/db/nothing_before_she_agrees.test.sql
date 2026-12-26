@@ -21,7 +21,7 @@ do $$ declare id uuid; quiet jsonb; v jsonb; s text; what text; begin
   update public.profiles set share_pregnancy = false where user_id = id;
   v := pg_temp.his();
   perform pg_temp.ok(v ->> 'mood' = 'tired' and v -> 'symptoms' = '[]' and v ->> 'expecting' = 'false', 'he sees more than her mood: ' || v::text);
-  perform pg_temp.ok((select mood from public.messages where replace(him, '{her}', 'Ana') = v -> 'week' -> 0 ->> 'text') = 'tired', 'the message gives away what she keeps back');
+  perform pg_temp.ok(pg_temp.about(v -> 'week' -> 0 ->> 'text') = 'tired', 'the message gives away what she keeps back');
   perform pg_temp.ok(public.news_for(id, current_date)::text !~ 'cramps|nausea|flirty', 'the instant message knows what she keeps back');
 
   -- Something she keeps back does not ring his phone a second time.

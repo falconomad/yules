@@ -33,7 +33,7 @@ do $$ declare id uuid := pg_temp.couple(40); c jsonb; l public.day_logs; now_ bi
   perform pg_temp.send(id, jsonb_build_array(pg_temp.log('{"mood":null,"symptoms":[],"note":null,"weight":null}')));
   perform pg_temp.send(id, jsonb_build_array(pg_temp.log('{"mood":"happy"}', now_ - 8000)));
   perform pg_temp.ok((select mood is null and note is null from public.day_logs where user_id = id), 'an old edit brings back what she cleared');
-  perform pg_temp.ok(pg_temp.his() ->> 'mood' is null and pg_temp.his() -> 'week' -> 0 ->> 'text' in (select him from public.messages where mood = 'quiet'), 'a cleared day does not look quiet to him');
+  perform pg_temp.ok(pg_temp.his() ->> 'mood' is null and pg_temp.his() -> 'week' -> 0 ->> 'text' is not null and pg_temp.about(pg_temp.his() -> 'week' -> 0 ->> 'text') = 'quiet', 'a cleared day does not look quiet to him');
 
   -- One bad change is named, and the ones around it arrive.
   c := pg_temp.send(id, jsonb_build_array(pg_temp.log('{"mood":"calm"}'), pg_temp.log('{"mood":"nonsense"}'), pg_temp.log('{"user_id":"x"}'), pg_temp.log('{"weight":"heavy"}'), '{"id":"no","do":"log"}'::jsonb, '{"do":"drop"}'::jsonb, pg_temp.log('{"flow":"light"}')));
