@@ -8,13 +8,14 @@ import android.content.pm.PackageManager
 import android.window.OnBackInvokedDispatcher
 import android.content.res.Configuration
 import android.content.Intent
-import android.graphics.Color
+import android.graphics.Insets
 import android.os.Build
 import android.os.Bundle
 import android.os.SystemClock
 import android.view.HapticFeedbackConstants
 import android.view.Gravity
 import android.view.View
+import android.view.WindowInsets
 import android.view.WindowManager
 import android.webkit.JavascriptInterface
 import android.webkit.RenderProcessGoneDetail
@@ -27,9 +28,11 @@ import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
+import android.widget.Toast
 import org.json.JSONObject
 import org.json.JSONTokener
 import java.io.IOException
+import java.util.concurrent.Executors
 import kotlin.concurrent.thread
 
 /** The page with Pip and Bo fills the screen. It is part of the app and is never loaded from the internet. */
@@ -50,6 +53,9 @@ open class MainActivity : Activity() {
     // True once the page has caught up after opening. What he already sees on opening needs no message.
     @Volatile private var isWarm = false
 
+    // How often the page has crashed since Yules was opened
+    private var crashes = 0
+
     // Her data, waiting until she has chosen where to save it
     private var export: String? = null
 
@@ -69,7 +75,8 @@ open class MainActivity : Activity() {
             top = (over / one).toInt()
             bottom = if (hasKeyboard) 0 else (under / one).toInt()
             web?.evaluateJavascript("window.inset&&inset($top,$bottom)", null)
-            insets
+            // Newer versions of the page's engine make room for the keyboard themselves. It has been dealt with here, so they must not do it once more.
+            if (Build.VERSION.SDK_INT >= 30) WindowInsets.Builder(insets).setInsets(WindowInsets.Type.ime(), Insets.NONE).build() else insets
         }
         setContentView(root)
         open()
@@ -102,7 +109,8 @@ open class MainActivity : Activity() {
 
     @SuppressLint("SetJavaScriptEnabled")
     private fun open() {
-        val view = WebView(this)
+        // Android's part that shows pages can be missing for a moment while it is being updated.
+        val view = try { WebView(this) } catch (e: RuntimeException) { return sorry() }
         view.setBackgroundColor(getColor(R.color.sky)) // solid: a see-through page can go wrong together with 3D
         view.overScrollMode = View.OVER_SCROLL_NEVER
         view.isVerticalScrollBarEnabled = false
@@ -120,7 +128,18 @@ open class MainActivity : Activity() {
         if (BuildConfig.DEBUG) WebView.setWebContentsDebuggingEnabled(true)
         root.addView(view, 0, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
         web = view
-        view.loadUrl(START)
+        if (door != null) view.visibility = View.INVISIBLE
+        // If drawing in 3D has taken the page down twice, it goes on without 3D.
+        view.loadUrl(if (crashes < 2) START else "$START#plain")
+    }
+
+    /** The page can't be shown on this phone right now. A sentence is better than a crash or an empty screen. */
+    private fun sorry() {
+        web?.let { root.removeView(it); it.destroy() }
+        web = null
+        val gap = (32 * resources.displayMetrics.density).toInt()
+        val text = TextView(this).apply { text = getString(R.string.too_old); textSize = 18f; setTextColor(getColor(R.color.letters)); gravity = Gravity.CENTER; setPadding(gap, gap, gap, gap) }
+        root.addView(text, 0, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
     }
 
     // MARK: The privacy lock. Android itself asks for fingerprint, face, pattern or PIN. Yules never sees any of them.
@@ -209,8 +228,9 @@ open class MainActivity : Activity() {
             val text = export
             export = null
             val place = data?.data
-            if (result == RESULT_OK && place != null && text != null) {
-                try { contentResolver.openOutputStream(place)?.use { it.write(text.toByteArray()) } } catch (e: IOException) { }
+            if (result == RESULT_OK && place != null) {
+                val isSaved = text != null && runCatching { contentResolver.openOutputStream(place)!!.use { it.write(text.toByteArray()) } }.isSuccess
+                Toast.makeText(this, if (isSaved) "Your data is saved" else "That didn’t work. Please try again.", Toast.LENGTH_LONG).show()
             }
         }
     }
@@ -235,6 +255,7 @@ open class MainActivity : Activity() {
     /** Back closes whatever is open in the page. Only then does it leave the app. */
     private fun back() {
         val view = web ?: return finish()
+        if (door != null) { moveTaskToBack(true); return } // nothing behind the lock may be tapped
         view.evaluateJavascript("!!window.back&&back()") { if (it != "true") moveTaskToBack(true) }
     }
 
@@ -264,12 +285,18 @@ open class MainActivity : Activity() {
             }
         }
 
+        /** An engine that hasn't been updated for years can't read the page at all. */
+        override fun onPageFinished(view: WebView, url: String) {
+            view.evaluateJavascript("typeof window.back") { if (it == "\"undefined\"" && view === web) sorry() }
+        }
+
         /** Android may end the page to save memory. Then it is opened again. */
         override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
             root.removeView(view)
             view.destroy()
             web = null
-            if (!isFinishing) open()
+            if (detail.didCrash()) crashes++
+            if (!isFinishing && !isDestroyed) open()
             return true
         }
     }
@@ -286,18 +313,6 @@ open class MainActivity : Activity() {
                     val box = (value as? JSONObject)?.let { Sync.outbox(this@MainActivity).queue(it) } ?: return "null"
                     if (Sync.outbox(this@MainActivity).isWaiting()) Sync.later(this@MainActivity)
                     return box.toString()
-                }
-                "plan" -> {
-                    val before = Store.plan(this@MainActivity)
-                    val old = if (isWarm) before else null
-                    Store.write(this@MainActivity, "plan", (value as? JSONObject)?.apply { if (before?.canUndo == true) put("held", before.held) }?.toString())
-                    isWarm = value is JSONObject
-                    Courier.arrange(this@MainActivity)
-                    // She has said something new while he has Yules open.
-                    val new = Store.plan(this@MainActivity)
-                    if (old != null && new != null && old.isHis && new.isHis && new.isFromHer && (new.sign != old.sign || old.days.firstOrNull()?.day != Plan.key())) Courier.tellHim(this@MainActivity)
-                    else if (old == null) Courier.hasSeen(this@MainActivity)
-                    thread { Postman.register(applicationContext) }
                 }
                 "askNotifications" -> runOnUiThread {
                     if (Build.VERSION.SDK_INT >= 33) requestPermissions(arrayOf("android.permission.POST_NOTIFICATIONS"), 1)
@@ -330,10 +345,31 @@ open class MainActivity : Activity() {
             return "null"
         }
 
+        /** Sets alarms, notifications and widgets. That takes a moment, so the page doesn't wait for it and keeps moving. */
+        private fun plan(value: JSONObject?) {
+            var before: Plan? = null
+            val new = Store.change(this@MainActivity) { now ->
+                before = now
+                value?.apply { if (now?.canUndo == true) put("held", now.held) }
+            }
+            val old = if (isWarm) before else null
+            isWarm = value != null
+            Courier.arrange(this@MainActivity)
+            // She has said something new while he has Yules open.
+            if (old != null && new != null && old.isHis && new.isHis && new.isFromHer && (new.sign != old.sign || old.days.firstOrNull()?.day != Plan.key())) Courier.tellHim(this@MainActivity)
+            else if (old == null) Courier.hasSeen(this@MainActivity)
+            thread { Postman.register(applicationContext) }
+        }
+
         /** For slow things. The page gets the answer through its function `answer`, unless it is gone by then. */
         @JavascriptInterface
         fun start(what: String, json: String, id: Int) {
             val page = web
+            // One plan after the other, so that the newest is the last.
+            if (what == "plan") return desk.execute {
+                quietly { plan(JSONTokener(json).nextValue() as? JSONObject) }
+                runOnUiThread { if (web === page) page?.evaluateJavascript("answer($id,null)", null) }
+            }
             thread {
                 val outbox = Sync.outbox(this@MainActivity)
                 val result = runCatching { if (what == "sync") outbox.sync() else outbox.token(JSONTokener(json).nextValue() as? String) }.getOrElse { JSONObject().put("state", "offline").put("box", outbox.box()) }
@@ -349,6 +385,7 @@ open class MainActivity : Activity() {
     }
 
     private companion object {
+        val desk = Executors.newSingleThreadExecutor()
         const val UNLOCK = 2
         const val EXPORT = 3
         const val HOST = "app.yules.invalid"

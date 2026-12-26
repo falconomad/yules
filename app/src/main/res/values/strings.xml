@@ -2,5 +2,6 @@
 <resources>
     <string name="app_name">Yules</string>
     <string name="widget_name">Today’s mood</string>
+    <string name="too_old">Yules can’t open right now. Please update “Android System WebView” and “Chrome” in the Play Store, then try again.</string>
     <string name="undo">Undo</string>
 </resources>

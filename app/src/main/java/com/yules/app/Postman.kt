@@ -44,9 +44,11 @@ object Postman {
 class PostOffice : FirebaseMessagingService() {
     /** The message only says that there is news, or that it is nearly morning. What he sees is asked for here, so that it is always the newest. */
     override fun onMessageReceived(message: RemoteMessage) {
-        Server.renew(this)
-        Courier.tellHim(this)
-        Courier.arrange(this)
+        quietly {
+            Server.renew(this)
+            Courier.tellHim(this)
+            Courier.arrange(this)
+        }
         Postman.register(this) // gives the address up if she has removed him
     }
 

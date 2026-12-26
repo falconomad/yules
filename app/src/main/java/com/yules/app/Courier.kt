@@ -17,6 +17,7 @@ import android.content.res.Configuration
 import android.graphics.BitmapFactory
 import android.graphics.Color
 import android.os.Build
+import android.util.Log
 import android.view.View
 import android.widget.RemoteViews
 import org.json.JSONObject
@@ -38,6 +39,10 @@ object Courier {
         val alarms = context.getSystemService(AlarmManager::class.java)
         val intent = PendingIntent.getBroadcast(context, 1, Intent(context, MorningReceiver::class.java).setAction(MorningReceiver.DUE).putExtra("time", next ?: 0L), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         if (next == null) alarms.cancel(intent) else alarms.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, next, intent)
+
+        // At midnight the widget forgets yesterday's mood. This wakes nobody: a sleeping phone does it when it is next used.
+        val midnight = PendingIntent.getBroadcast(context, 2, Intent(context, MorningReceiver::class.java).setAction(MorningReceiver.MIDNIGHT), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+        if (plan == null) alarms.cancel(midnight) else alarms.set(AlarmManager.RTC, Calendar.getInstance().apply { add(Calendar.DAY_OF_MONTH, 1); set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0); set(Calendar.SECOND, 1) }.timeInMillis, midnight)
 
         val jobs = context.getSystemService(JobScheduler::class.java)
         if (plan?.isHis != true) {
@@ -98,7 +103,8 @@ object Courier {
             // Android then shows only "Contents hidden" on a lock screen that hides private things.
             .setVisibility(Notification.VISIBILITY_PRIVATE)
         if (!plan.hidden) note.setLargeIcon(BitmapFactory.decodeResource(context.resources, Cast.picture(plan.isHis, line.mood)))
-        manager.notify(if (line.mood == null) line.hour * 60 + line.minute + 2 else MORNING, note.build())
+        // Two reminders may be due at the same minute. Each has its own place, and tomorrow's takes the place of today's.
+        manager.notify(if (line in plan.days) null else line.text, if (line.mood == null) line.hour * 60 + line.minute + 2 else MORNING, note.build())
     }
 
     @Suppress("DEPRECATION")
@@ -149,25 +155,30 @@ object Courier {
     private const val ASK = "How are you today?"
 }
 
+/** For work nobody is looking at. If it fails, it is tried again next time. It must never close the app. */
+internal fun quietly(work: () -> Unit) {
+    runCatching(work).onFailure { Log.w("Yules", "Not now: ${it.javaClass.simpleName}") }
+}
+
 /** Morning has come, or the phone has restarted. */
 class MorningReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val due = if (intent.action == DUE) intent.getLongExtra("time", 0L) else 0L
         val wait = goAsync()
         thread {
-            try {
+            quietly {
                 if (due > 0) {
                     Server.renew(context) // his phone: has she said something since?
                     Store.plan(context)?.let { plan -> plan.bells.filter { it.time == due && !(plan.mayAsk && it.mood != null) }.forEach { Courier.show(context, plan, it) } }
                 }
                 Courier.arrange(context)
-            } finally {
-                wait.finish()
             }
+            wait.finish()
         }
     }
 
     companion object {
+        const val MIDNIGHT = "com.yules.app.MIDNIGHT"
         const val DUE = "com.yules.app.DUE"
     }
 }
@@ -176,17 +187,20 @@ class MorningReceiver : BroadcastReceiver() {
 class NewsJob : JobService() {
     override fun onStartJob(params: JobParameters): Boolean {
         thread {
-            val isNews = Server.renew(this)
-            if (isNews) Courier.tellHim(this)
-            Postman.register(this)
-            Courier.arrange(this)
+            quietly {
+                val isNews = Server.renew(this)
+                if (isNews) Courier.tellHim(this)
+                Postman.register(this)
+                Courier.arrange(this)
+            }
             jobFinished(params, false)
             if (Store.plan(this)?.isHis == true) next(this)
         }
         return true
     }
 
-    override fun onStopJob(params: JobParameters) = false
+    /** Android has cut it short, for example because the connection is gone: again later, or he would never hear anything any more. */
+    override fun onStopJob(params: JobParameters) = true
 
     companion object {
         const val ID = 7

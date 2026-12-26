@@ -10,6 +10,7 @@ final class Bridge: NSObject, WKScriptMessageHandlerWithReply, WKNavigationDeleg
 
     /// True once the page has caught up after opening. What he already sees on opening needs no message.
     private var isWarm = false
+    private var crashes = 0
     private var watcher: NSObjectProtocol?
 
     override init() {
@@ -161,6 +162,8 @@ final class Bridge: NSObject, WKScriptMessageHandlerWithReply, WKNavigationDeleg
 
     /// iOS may clear the page from memory while the app is in the background.
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
-        webView.load(URLRequest(url: PageFiles.start))
+        // If drawing in 3D has taken the page down twice while she was looking, it goes on without 3D.
+        if UIApplication.shared.applicationState == .active { crashes += 1 }
+        webView.load(URLRequest(url: crashes < 2 ? PageFiles.start : PageFiles.plain))
     }
 }

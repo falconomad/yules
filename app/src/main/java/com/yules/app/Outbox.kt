@@ -208,7 +208,7 @@ object Sync {
 class SyncJob : JobService() {
     override fun onStartJob(params: JobParameters): Boolean {
         thread {
-            CheckIn.settle(this)
+            quietly { CheckIn.settle(this) }
             val state = runCatching { Sync.outbox(this).sync().getString("state") }.getOrDefault("offline")
             // The first try after a tap doesn't wait for a connection. The next ones do, with growing pauses.
             if (params.isOverrideDeadlineExpired && state == "offline") Sync.later(this)

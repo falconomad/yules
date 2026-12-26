@@ -10,3 +10,7 @@ watch=$(mktemp -d)
 cp tests/ios/watch.swift "$watch/main.swift"
 swiftc -swift-version 5 -o "$program" ios/Link/Plan.swift ios/Link/Card.swift ios/Link/Wrist.swift ios/Yules/Outbox.swift "$watch/main.swift"
 "$program"
+# The privacy lock.
+cp tests/ios/lock.swift "$watch/main.swift"
+swiftc -swift-version 5 -o "$program" ios/Link/Lock.swift "$watch/main.swift"
+"$program"

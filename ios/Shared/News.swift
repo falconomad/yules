@@ -40,11 +40,15 @@ enum News {
 
     /// iOS moves the file away, so each notification gets a copy of its own.
     private static func picture(_ name: String) -> UNNotificationAttachment? {
-        guard let data = UIImage(named: name)?.pngData() else { return nil }
+        guard let data = drawn.object(forKey: name as NSString) as Data? ?? UIImage(named: name)?.pngData() else { return nil }
+        drawn.setObject(data as NSData, forKey: name as NSString)
         let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".png")
         guard (try? data.write(to: file)) != nil else { return nil }
-        return try? UNNotificationAttachment(identifier: name, url: file)
+        guard let picture = try? UNNotificationAttachment(identifier: name, url: file) else { try? FileManager.default.removeItem(at: file); return nil }
+        return picture
     }
+    /// The same few pictures are needed for two weeks of mornings.
+    nonisolated(unsafe) private static let drawn = NSCache<NSString, NSData>()
 }
 
 /// Without this, iOS keeps every message silent while Yules is on the screen.

@@ -62,6 +62,7 @@ class Phone{
  gl(){this.copies=!!window.YulesNative||!!window.testCopies;const c=this.copies?this.off??=document.createElement('canvas'):this.cv;this.programs={};this.shownProgram=null;
   if(this.copies){this.flat2d??=this.cv.getContext('2d');if(!this.probe){this.probe=document.createElement('canvas');this.probe.width=this.probe.height=8;this.probe2d=this.probe.getContext('2d',{willReadFrequently:true})}
    if(!this.off.heard){this.off.heard=1;this.off.addEventListener('webglcontextlost',e=>{e.preventDefault();this.lost=1;if(++this.losses>=2)this.giveUp('lost')});this.off.addEventListener('webglcontextrestored',()=>{this.lost=0;if(!this.flat)this.gl()})}}
+  if(location.hash==='#plain')return this.giveUp('it crashed');     // set by the app
   const g=this.g=c.getContext('webgl2',{premultipliedAlpha:true,antialias:false,preserveDrawingBuffer:false});if(!g)return this.giveUp('no 3D');
   this.wait=g.getExtension('KHR_parallel_shader_compile');const info=g.getExtension('WEBGL_debug_renderer_info');this.chip=info?String(g.getParameter(info.UNMASKED_RENDERER_WEBGL)):'';
   g.bindBuffer(g.ARRAY_BUFFER,g.createBuffer());g.bufferData(g.ARRAY_BUFFER,new Float32Array([-1,-1,3,-1,-1,3]),g.STATIC_DRAW);g.enableVertexAttribArray(0);g.vertexAttribPointer(0,2,g.FLOAT,false,0,0)}

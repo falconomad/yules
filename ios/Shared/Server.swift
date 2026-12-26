@@ -62,10 +62,13 @@ enum Server {
         case .unreachable:
             return nil
         case .removed:
+            // He may have got a new key while the answer was on its way. Then the next look will tell.
+            guard self.token == token else { return nil }
             Store.plan = nil
             return (old, nil, false)
         case .view(let v):
-            var plan = old
+            // He may have changed a setting or left while the answer was on its way.
+            guard var plan = Store.plan, plan.isHis, self.token != nil else { return nil }
             let look = v.symptoms.contains("flirty") ? "flirty" : v.mood
             plan.name = v.name
             // The same text as `sign` in screens.js.
