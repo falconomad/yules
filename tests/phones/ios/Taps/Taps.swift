@@ -86,7 +86,13 @@ final class Taps: XCTestCase {
             if !app.webViews.buttons.firstMatch.waitForExistence(timeout: 30) { picture("empty \(i)"); XCTFail("There is no page after opening it \(i) times:\n" + app.debugDescription) }
             print("MEASURED opened again, there after \(Date.now.timeIntervalSince(from)) seconds")
         }
-        picture("opened again")
+        // What can be tapped is there. The picture should follow at once.
+        let from = Date.now
+        for i in 1...4 {
+            picture("opened again \(i)")
+            print("MEASURED picture \(i) after \(Date.now.timeIntervalSince(from)) seconds")
+            usleep(700_000)
+        }
     }
 
     func testHer() {
