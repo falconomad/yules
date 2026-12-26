@@ -116,7 +116,7 @@ class Tracker extends Phone {
   diary() {
     const d = this.on, e = this.draft ??= { ...EMPTY(), ...structuredClone(this.base = structuredClone(S.days[iso(d)] || {})) }, isToday = !diff(d, today()), y = $('.body', this.ui)?.scrollTop || 0;
     this.wear(e.sym.includes('flirty') ? MOODS.flirty : MOODS[e.mood] || HELLO);
-    const field = (what, name) => `<label>${name} (${unit(what)})<input name="${what}" inputmode="decimal" autocomplete="off" value="${shown(what, e[what])}"></label>`;
+    const field = (what, name) => `<label>${name} (${unit(what)})<input name="${what}" inputmode="decimal" autocomplete="off" value="${esc(e['typed_' + what] ?? String(shown(what, e[what])))}"></label>`;
     this.html(`${this.head(isToday ? 'Today' : fmt(d), 'close-day')}<div class="gap small"></div><div class="body long"><div class="card"><h2>Mood</h2><div class="opts">${PICK.map(k => `<button class="chip" data-a="set" data-f="mood" data-v="${k}" aria-pressed="${e.mood === k}">${MOODS[k].name}</button>`).join('')}</div></div>
 <div class="card"><h2>Body</h2><div class="opts">${Object.entries(SYM).filter(([k]) => k !== 'flirty' || isToday).map(([k, x]) => `<button class="chip" data-a="body" data-v="${k}" aria-pressed="${e.sym.includes(k)}">${x[0]}</button>`).join('')}</div></div>
 <p class="facts" style="margin:4px 4px 8px">${S.partner && isToday ? `<span class="sees">${heSees(e)}</span> ` : ''}Everything below always stays with you${S.partner ? '' : ', even if you add a partner'}.</p>

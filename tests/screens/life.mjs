@@ -52,6 +52,11 @@ await Promise.all([
     await page.evaluate(() => app.flush());
     await page.waitForFunction(() => !app.jobs.size);
     ok(w.profile.cycle_length === L, `three quick steps: the page says ${L}, the server ${w.profile.cycle_length}`);
+    // A number she has typed stays there when she then taps a mood.
+    await page.evaluate(() => app.act('today-diary'));
+    await page.fill('input[name=weight]', '61,5');
+    await page.click('[data-f=mood]');
+    ok(await page.inputValue('input[name=weight]') === '61,5', 'the weight she typed is gone after tapping a mood');
     await close();
   },
   async () => {
