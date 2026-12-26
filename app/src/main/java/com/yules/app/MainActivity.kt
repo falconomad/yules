@@ -304,6 +304,7 @@ open class MainActivity : Activity() {
         override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
             root.removeView(view)
             view.destroy()
+            if (view !== web) return true // another one, or a sentence, has already taken its place
             web = null
             if (detail.didCrash()) crashes++
             if (!isFinishing && !isDestroyed) open()
