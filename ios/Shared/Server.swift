@@ -14,6 +14,7 @@ enum Server {
         var from_her: Bool
         var symptoms: [String]
         var week: [Day]
+        var ideas: [String]?
     }
     enum Answer { case view(View), removed, unreachable }
 
@@ -39,9 +40,11 @@ enum Server {
         #else
         let kind = "apns"           // TestFlight and App Store
         #endif
-        // The last part makes every iPhone say once more what it wants, since the server now hides the words by default.
-        let line = [token, kind, push, String(plan.hidden), "private"].joined(separator: "|").hashValueForever
-        guard Store.read("pushed") != line, await call("partner_device", ["p_token": token, "p_kind": kind, "p_push": push, "p_hidden": plan.hidden]) != nil else { return }
+        // When his morning is, and where, so that the server can wake the app just before, and leaves him alone at night.
+        let zone = TimeZone.current.identifier, morning = plan.morning == false ? nil : plan.hour * 60 + (plan.minute ?? 0)
+        // The word "private" makes every iPhone say once more what it wants, since the server now hides the words by default.
+        let line = [token, kind, push, String(plan.hidden), "private", zone, morning.map(String.init) ?? ""].joined(separator: "|").hashValueForever
+        guard Store.read("pushed") != line, await call("partner_device", ["p_token": token, "p_kind": kind, "p_push": push, "p_hidden": plan.hidden, "p_zone": zone, "p_morning": morning as Any? ?? NSNull()]) != nil else { return }
         Store.write("pushed", line)
     }
 
@@ -67,7 +70,7 @@ enum Server {
             plan.name = v.name
             // The same text as `sign` in screens.js.
             plan.sign = [v.mood ?? "", String(v.from_her), v.symptoms.joined(separator: ",")].joined(separator: ",")
-            plan.days = v.week.enumerated().map { Plan.Day(day: $1.day, text: $1.text, mood: $0 == 0 ? look : nil) }
+            plan.days = v.week.enumerated().map { Plan.Day(day: $1.day, text: $1.text, mood: $0 == 0 ? look : nil, idea: $0 == 0 ? v.ideas?.first : nil) }
             Store.plan = plan
             return (old, plan, v.from_her)
         }

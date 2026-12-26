@@ -16,3 +16,6 @@ create function pg_temp.be(p_role text, p_id uuid default null) returns void lan
   perform set_config('request.jwt.claim.sub', coalesce(p_id::text, ''), true);
   execute format('set local role %I', p_role);
 end $$;
+-- Which situation was this message of his written for? Null: it isn't one of his.
+create function pg_temp.about(p text) returns text language sql as $$
+  select o.situation from public.lines o join public.lines c on c.situation = o.situation where o.part = 'open' and c.part = 'close' and replace(o.words || ' ' || c.words, '{her}', 'Ana') = p $$;

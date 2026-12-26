@@ -28,8 +28,10 @@ object Postman {
             }
             val push = Tasks.await(FirebaseMessaging.getInstance().token, 20, TimeUnit.SECONDS)
             // Remembers what was sent without keeping the keys themselves.
-            val line = JSONObject.quote(hash("$token|$push|${plan.hidden}"))
-            if (Store.read(context, "pushed") != line && Server.register(token, push, plan.hidden)) Store.write(context, "pushed", line)
+            // When his morning is, and where, so that the server can wake the app just before, and leaves him alone at night.
+            val zone = java.util.TimeZone.getDefault().id
+            val line = JSONObject.quote(hash("$token|$push|${plan.hidden}|$zone|${plan.bell}"))
+            if (Store.read(context, "pushed") != line && Server.register(token, push, plan.hidden, zone, plan.bell)) Store.write(context, "pushed", line)
         } catch (e: Exception) { // no Google services on this phone, or no connection: he still hears by the regular look for news
             Log.w("Yules", "No instant news: ${e.javaClass.simpleName}")
         }
@@ -40,7 +42,7 @@ object Postman {
 
 /** Google hands the instant news over here, also while Yules is closed. */
 class PostOffice : FirebaseMessagingService() {
-    /** The message only says that there is news. What he sees is asked for here, so that it is always the newest. */
+    /** The message only says that there is news, or that it is nearly morning. What he sees is asked for here, so that it is always the newest. */
     override fun onMessageReceived(message: RemoteMessage) {
         Server.renew(this)
         Courier.tellHim(this)

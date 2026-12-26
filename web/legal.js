@@ -8,8 +8,8 @@ const LEGAL = {
   privacy: ['Privacy', [
     ['In short', 'What you write down about your cycle and your health belongs to you. Your partner only gets what you choose. There are no ads and no trackers, and nothing is sold.'],
     ['Who is responsible', 'The maker of Yules. A name, a postal address and an email address will stand here before Yules is published.'],
-    ['What Yules stores about her', 'Your name, your email address and a protected form of your password. Your period dates, moods, body signs, flow, intimacy, pill, discharge, weight, temperature, notes, pregnancy and settings, as far as you enter them. When you agreed, and to which text.'],
-    ['What Yules stores about him', 'The name he types in, the days he joined and last looked, and the address his phone needs for instant messages. He has no account.'],
+    ['What Yules stores about her', 'Your name, your email address and a protected form of your password. Your period dates, moods, body signs, flow, intimacy, pill, discharge, weight, temperature, notes, pregnancy, what you like and settings, as far as you enter them. When you agreed, and to which text.'],
+    ['What Yules stores about him', 'The name he types in, the days he joined and last looked, and the address his phone needs for instant messages. With it his time zone and the time of his morning message, so that nothing rings at night, and for about two months which messages he got, so that none comes back too soon. He has no account.'],
     ['Why', 'Only to run the app: to show your diary, make estimates for you, and pass on what you share. Health data needs your clear yes, and Yules asks for it before you write anything down.'],
     ['Where', 'In a database run for us by Supabase in Frankfurt, Germany. It can’t be read from outside without your login. It is not encrypted against the people who run the server. A copy is on your own phone.'],
     ['Who else is involved', 'Supabase stores the data. Apple and Google deliver instant messages to his phone. They only say that there is something new, unless he switches the text on.'],

@@ -60,6 +60,9 @@ function heSees(e) {
 }
 const ago = at => { const n = diff(today(), midnight(at)); return n <= 0 ? 'today' : n === 1 ? 'yesterday' : n + ' days ago'; };
 
+/** What she may mark. The same words as in the database: his ideas are chosen from it. */
+const LIKES = { tea: 'Hot drinks', quiet: 'Quiet time', walk: 'Walks', space: 'Time for myself', food: 'Good food and snacks', hugs: 'Hugs', help: 'Help at home', words: 'Kind words', film: 'Films and series', gifts: 'Small surprises' };
+
 class Tracker extends Phone {
   html(x) { this.ui.innerHTML = x; }
   head(title, back) { return `<div class="top">${back ? `<button class="quiet" data-a="${back}">Back</button>` : ''}<span>${esc(title)}</span>${back ? '<span style="width:36px"></span>' : `${S.her ? `<button class="quiet wait" data-a="syncing"${S.outbox.length ? '' : ' hidden'}>${syncText()}</button>` : ''}<button class="quiet" data-a="settings">Settings</button>`}</div>`; }
@@ -172,6 +175,9 @@ ${S.outbox.length ? '' : '<div class="card"><p>Everything is saved in your accou
     } else if (page === 'sharing') {
       title = S.partner ? `What ${S.partner} sees` : 'Sharing';
       inside = `<div class="card">${this.toggle('pause', 'Pause sharing', S.her.paused)}</div><p class="facts" style="margin:0 6px 12px">He isn’t told. For him a pause looks like a day without an entry.</p>${this.choices('see', k => k === 'pregnancy' ? S.her.shares : S.her.sees.includes(k))}`;
+    } else if (page === 'likes') {
+      title = 'What I like';
+      inside = `<p class="lead" style="margin:0 6px 12px">Bo turns this into small ideas for ${S.partner ? esc(S.partner) : 'him'}. He doesn’t see the list.</p><div class="card">${Object.entries(LIKES).map(([k, t]) => this.toggle('like', t, S.her.likes.includes(k)).replace('data-a="like"', `data-a="like" data-v="${k}"`)).join('')}</div><p class="facts" style="margin:0 6px">Nothing marked? Then he gets a bit of everything. A change counts from tomorrow.</p>`;
     } else if (page === 'privacy') {
       title = 'Privacy';
       const text = (v, t) => `<button class="row" data-a="legal" data-v="${v}">${t}<span>›</span></button>`, yes = what => new Date(S.consent[what].at).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' });
@@ -180,9 +186,9 @@ ${S.outbox.length ? '' : '<div class="card"><p>Everything is saved in your accou
       title = 'Colours';
       inside = `<div class="card"><div class="swatches">${[['mood', 'Follow Pip', '#ffb5cb'], ...Object.entries(THEMES).map(([k, t]) => [k, k[0].toUpperCase() + k.slice(1), t[0]])].map(([k, n, c]) => `<button data-a="theme" data-v="${k}" aria-pressed="${(S.theme || 'mood') === k}" style="background:${k === 'mood' ? 'linear-gradient(90deg,#ffb5cb,#eac3f0,#ff94bd)' : c};color:#4a1030">${n}</button>`).join('')}</div></div>`;
     } else if (him) {
-      inside = `<div class="card">${this.toggle('his-morning', 'Mission each morning', S.his.on)}${S.his.on ? `<label class="row">at<input type="time" name="his" value="${S.his.at}"></label>` : ''}${this.toggle('quiet', 'Hide text in notifications', S.quiet !== false)}${this.toggle('lock', 'Lock Yules', S.lock)}</div><div class="card"><button class="row" data-a="legal" data-v="privacy">Privacy policy<span>›</span></button><button class="row" data-a="legal" data-v="terms">Terms<span>›</span></button>${plain('sure', 'Leave ' + esc(S.him.name))}</div>`;
+      inside = `<div class="card">${this.toggle('his-morning', 'Idea each morning', S.his.on)}${S.his.on ? `<label class="row">at<input type="time" name="his" value="${S.his.at}"></label>` : ''}${this.toggle('quiet', 'Hide text in notifications', S.quiet !== false)}${this.toggle('lock', 'Lock Yules', S.lock)}</div><div class="card"><button class="row" data-a="legal" data-v="privacy">Privacy policy<span>›</span></button><button class="row" data-a="legal" data-v="terms">Terms<span>›</span></button>${plain('sure', 'Leave ' + esc(S.him.name))}</div>`;
     } else {
-      inside = `<div class="card">${go('reminders', 'Reminders')}${go('cycle', 'My cycle', expecting() ? '' : S.her.L + ' days')}${go('pregnancy', 'Pregnancy', expecting() ? 'week ' + pregnancy().week : '')}${go('looks', 'Colours')}</div><div class="card">${this.toggle('lock', 'Lock Yules', S.lock)}${this.toggle('quiet', 'Hide text in notifications', S.quiet !== false)}<button class="row" data-a="units">Units<span>${imperial() ? 'lb, °F' : 'kg, °C'}</span></button></div><div class="card">${S.partner && agreed('sharing') ? go('sharing', `What ${esc(S.partner)} sees`, S.her.paused ? 'paused' : '') : ''}${go('privacy', 'Privacy')}${go('sync', 'Syncing', syncText())}${plain('export', 'Save my data')}${plain('out', 'Sign out')}${plain('sure', 'Delete my account')}</div>`;
+      inside = `<div class="card">${go('reminders', 'Reminders')}${go('cycle', 'My cycle', expecting() ? '' : S.her.L + ' days')}${go('pregnancy', 'Pregnancy', expecting() ? 'week ' + pregnancy().week : '')}${go('looks', 'Colours')}</div><div class="card">${this.toggle('lock', 'Lock Yules', S.lock)}${this.toggle('quiet', 'Hide text in notifications', S.quiet !== false)}<button class="row" data-a="units">Units<span>${imperial() ? 'lb, °F' : 'kg, °C'}</span></button></div><div class="card">${S.partner && agreed('sharing') ? go('sharing', `What ${esc(S.partner)} sees`, S.her.paused ? 'paused' : '') + go('likes', 'What I like', S.her.likes.length || '') : ''}${go('privacy', 'Privacy')}${go('sync', 'Syncing', syncText())}${plain('export', 'Save my data')}${plain('out', 'Sign out')}${plain('sure', 'Delete my account')}</div>`;
     }
     this.html(`${this.head(title, page ? 'page' : 'done')}<div class="gap small"></div><div class="body long">${inside}${page ? '' : `<p class="facts center" style="font-size:13px;margin:4px 8px">Yules has no ads and no trackers. It isn’t a medical device or a contraceptive.</p><p class="facts center" style="font-size:12px;opacity:.55">Pip and Bo: ${this.flat ? `painted (${this.flat})` : '3D'}${this.chip ? ' · ' + esc(this.chip.replace(/^ANGLE \(|\)$/g, '').slice(0, 60)) : ''}</p>`}</div>`);
     const body = $('.body', this.ui);

@@ -20,6 +20,7 @@ import android.os.Build
 import android.view.View
 import android.widget.RemoteViews
 import org.json.JSONObject
+import java.util.Calendar
 import kotlin.concurrent.thread
 
 /** Delivers the messages: one each morning on both phones, and one to him when she says how she really feels. */
@@ -62,7 +63,7 @@ object Courier {
     fun tellHim(context: Context) {
         val plan = Store.plan(context)?.takeIf { it.isHis && it.isFromHer } ?: return
         val today = plan.today?.takeIf { it.mood != null } ?: return // without a mood it is yesterday's plan: nothing was learned today
-        if (Store.read(context, "told") != mark(plan)) show(context, plan, today)
+        if (Store.read(context, "told") != mark(plan)) show(context, plan, today, true)
     }
 
     /** He has just opened Yules and sees it there: an instant message that comes in late stays silent. */
@@ -72,12 +73,15 @@ object Courier {
     }
 
     @Synchronized
-    fun show(context: Context, plan: Plan, line: Plan.Line) {
+    fun show(context: Context, plan: Plan, line: Plan.Line, isNews: Boolean = false) {
         val text = words(plan, line) ?: return
         if (plan.isHis && plan.isFromHer && line.mood != null && line.day == Plan.key()) Store.write(context, "told", mark(plan))
         if (plan.mayAsk && line in plan.days) return context.getSystemService(NotificationManager::class.java).notify(MORNING, question(context, plan, line))
         val manager = context.getSystemService(NotificationManager::class.java)
-        val note = if (Build.VERSION.SDK_INT >= 26) {
+        // At night her news waits quietly for him.
+        val isNight = isNews && Calendar.getInstance().get(Calendar.HOUR_OF_DAY) !in 7..21
+        val note = if (isNight) quietly(context, manager, "night", "At night, without a sound", NotificationManager.IMPORTANCE_LOW)
+        else if (Build.VERSION.SDK_INT >= 26) {
             manager.createNotificationChannel(NotificationChannel(CHANNEL, "Messages from Pip and Bo", NotificationManager.IMPORTANCE_DEFAULT))
             Notification.Builder(context, CHANNEL)
         } else {

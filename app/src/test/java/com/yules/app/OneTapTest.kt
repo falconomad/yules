@@ -194,6 +194,13 @@ class OneTapTest {
         assertNotNull(phone.getSystemService(AlarmManager::class.java))
     }
 
+    @Test fun hisWidgetShowsTheIdea() {
+        plan { put("role", "him"); getJSONArray("days").getJSONObject(0).put("idea", "Bring her some tea.") }
+        assertEquals("Bring her some tea.", widget(360, 170).findViewById<TextView>(R.id.text).text)
+        plan { put("role", "him").put("bare", true); getJSONArray("days").getJSONObject(0).put("idea", "Bring her some tea.") }
+        assertEquals("", widget(360, 170).findViewById<TextView>(R.id.text).text.toString())
+    }
+
     @Test @Config(qualifiers = "xhdpi") fun pictures() {
         keep(widget(), 170, 170, "small"); keep(widget(360, 170), 360, 170, "wide"); keep(widget(360, 120), 360, 120, "flat"); keep(widget(130, 130), 130, 130, "tiny")
         keep(show(ask().contentView), 340, 48, "folded"); plan(hidden = false); news.cancelAll(); keep(show(ask().bigContentView), 340, 130, "open")

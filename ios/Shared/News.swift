@@ -27,7 +27,8 @@ enum News {
             content.categoryIdentifier = "ask"
             if plan.hidden { content.body = "Hold this to answer with one tap." }
         }
-        content.sound = .default
+        // At night it waits quietly for him.
+        if id.hasPrefix("now-"), !(7..<22 ~= Calendar.current.component(.hour, from: .now)) { content.interruptionLevel = .passive } else { content.sound = .default }
         if !plan.hidden, let picture = picture((plan.isHis ? "bo-" : "pip-") + (mood ?? "hello")) { content.attachments = [picture] }
         try? await UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: id, content: content, trigger: trigger))
     }

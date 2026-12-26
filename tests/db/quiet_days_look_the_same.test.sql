@@ -1,23 +1,30 @@
 -- If she says nothing, his phone gets one and the same answer: on every day of every cycle, late, very late,
--- and during a pregnancy she has not shared.
-do $$ declare first jsonb; now_ jsonb; l int; p int; d int; day_ int; id uuid; begin
+-- during a pregnancy she has not shared, and when she keeps back what she did write down.
+create function pg_temp.all_he_gets() returns jsonb language sql as $$ select jsonb_agg(pg_temp.his(current_date + n) order by n) from generate_series(-1, 1) n $$;
+do $$ declare first jsonb; now_ jsonb; l int; p int; d int; id uuid; begin
   foreach l in array array[21, 28, 35, 60] loop
     foreach p in array array[3, 5, 7] loop
       for d in 0 .. l + 20 loop
         id := pg_temp.couple(d, l, p);
-        for day_ in -1 .. 1 loop
-          now_ := pg_temp.his(current_date + day_) - 'week' || jsonb_build_object('texts', (select jsonb_agg(x -> 'text') from jsonb_array_elements(pg_temp.his() -> 'week') x));
-          first := coalesce(first, now_);
-          perform pg_temp.ok(now_ = first, format('cycle %s, period %s, day %s, asked for day %s: he can tell', l, p, d + 1, day_));
-        end loop;
+        now_ := pg_temp.all_he_gets();
+        first := coalesce(first, now_);
+        perform pg_temp.ok(now_ = first, format('cycle %s, period %s, day %s: he can tell', l, p, d + 1));
       end loop;
     end loop;
   end loop;
+  perform pg_temp.ok(jsonb_array_length(first -> 1 -> 'ideas') = 3 and pg_temp.about(first -> 1 -> 'week' -> 0 ->> 'text') = 'quiet', 'a quiet day has nothing for him: ' || first::text);
   id := pg_temp.couple(19);
   update public.profiles set due_date = current_date + 200 where user_id = id;
-  now_ := pg_temp.his() - 'week' || jsonb_build_object('texts', (select jsonb_agg(x -> 'text') from jsonb_array_elements(pg_temp.his() -> 'week') x));
-  perform pg_temp.ok(now_ = first, 'he can tell that there is a pregnancy she has not shared');
+  perform pg_temp.ok(pg_temp.all_he_gets() = first, 'he can tell that there is a pregnancy she has not shared');
+  id := pg_temp.couple(19);
   update public.profiles set cheeky = false where user_id = id;
-  now_ := pg_temp.his() - 'week' || jsonb_build_object('texts', (select jsonb_agg(x -> 'text') from jsonb_array_elements(pg_temp.his() -> 'week') x));
-  perform pg_temp.ok(now_ = first, 'he can tell which messages she chose');
+  perform pg_temp.ok(pg_temp.all_he_gets() = first, 'he can tell which messages she chose');
+  id := pg_temp.couple(19);
+  insert into public.day_logs (user_id, day, mood, symptoms, note) select id, current_date + n, 'irritated', '{flirty,cramps}', 'x' from generate_series(-1, 1) n;
+  update public.profiles set shares = '{}' where user_id = id;
+  perform pg_temp.ok(pg_temp.all_he_gets() = first, 'he can tell that she keeps something back');
+  id := pg_temp.couple(19);
+  insert into public.day_logs (user_id, day, mood) select id, current_date + n, 'tired' from generate_series(-1, 1) n;
+  update public.profiles set paused = true where user_id = id;
+  perform pg_temp.ok(pg_temp.all_he_gets() = first, 'he can tell that she has paused');
 end $$;
