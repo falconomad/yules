@@ -42,9 +42,11 @@ open class MainActivity : Activity() {
     private var web: WebView? = null
     private var excuse: View? = null
 
-    // How much the status bar and the navigation bar cover, in the page's own units.
+    // How much the status bar, the navigation bar and the camera cover, in the page's own units.
     @Volatile private var top = 0
     @Volatile private var bottom = 0
+    @Volatile private var before = 0
+    @Volatile private var after = 0
 
     // The privacy lock
     private var door: View? = null
@@ -76,7 +78,13 @@ open class MainActivity : Activity() {
             root.setPadding(0, 0, 0, if (hasKeyboard) under else 0)
             top = (over / one).toInt()
             bottom = if (hasKeyboard) 0 else (under / one).toInt()
-            web?.evaluateJavascript("window.inset&&inset($top,$bottom)", null)
+            // On its side, the phone may have its buttons on the left or right, and the camera too.
+            val hole = if (Build.VERSION.SDK_INT >= 28) insets.displayCutout else null
+            @Suppress("DEPRECATION")
+            before = (maxOf(insets.systemWindowInsetLeft, if (Build.VERSION.SDK_INT >= 28) hole?.safeInsetLeft ?: 0 else 0) / one).toInt()
+            @Suppress("DEPRECATION")
+            after = (maxOf(insets.systemWindowInsetRight, if (Build.VERSION.SDK_INT >= 28) hole?.safeInsetRight ?: 0 else 0) / one).toInt()
+            web?.evaluateJavascript("window.inset&&inset($top,$bottom,$before,$after)", null)
             // Newer versions of the page's engine make room for the keyboard themselves. It has been dealt with here, so they must not do it once more.
             if (Build.VERSION.SDK_INT >= 30) WindowInsets.Builder(insets).setInsets(WindowInsets.Type.ime(), Insets.NONE).build() else insets
         }
@@ -351,7 +359,7 @@ open class MainActivity : Activity() {
                     }
                 }
                 "looks" -> return looks().toString()
-                "insets" -> return JSONObject().put("top", top).put("bottom", bottom).toString()
+                "insets" -> return JSONObject().put("top", top).put("bottom", bottom).put("left", before).put("right", after).toString()
             }
             return "null"
         }

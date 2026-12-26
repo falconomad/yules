@@ -137,6 +137,9 @@ await Promise.all([
     await page.evaluate(() => { app.tab = 'calendar'; app.go('her'); });
     await page.setViewportSize({ width: 780, height: 390 });
     await page.waitForTimeout(100);
+    // Buttons and the camera may be at the side then. Nothing of the page lies below them.
+    const edge = await page.evaluate(() => { inset(0, 0, 40, 48); const all = [...app.ui.querySelectorAll('button')].map(b => b.getBoundingClientRect()).filter(b => b.width); app.sure(); const s = app.ui.querySelector('.sheet').getBoundingClientRect(); app.ui.querySelector('.sheet [data-a=shut]').click(); inset(0, 0); return [Math.min(...all.map(b => b.left)), Math.max(s.right, ...all.map(b => b.right))]; });
+    ok(edge[0] >= 40 && edge[1] <= 732, 'the bar at the side covers a button: ' + edge);
     await page.evaluate(() => { app.el.style.width = '780px'; });       // still as wide as before
     await page.setViewportSize({ width: 390, height: 780 });
     await page.waitForTimeout(100);

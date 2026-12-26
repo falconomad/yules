@@ -762,9 +762,9 @@ new ResizeObserver(() => {
 // From one field to the next the keyboard stays, so nothing changes its size.
 app.ui.addEventListener('focusin', e => { if ($('.body .pill.main', app.ui) && e.target.matches('input')) reveal(); });
 document.fonts?.ready.then(() => app.view && app.stage());
-native('insets').then(i => i && inset(i.top, i.bottom)).catch(() => {});
-/** Android tells how much of the screen its bars cover. */
-function inset(top, bottom) { const s = document.documentElement.style; s.setProperty('--top', top + 'px'); s.setProperty('--bottom', bottom + 'px'); if (app.view) app.stage(); }
+native('insets').then(i => i && inset(i.top, i.bottom, i.left, i.right)).catch(() => {});
+/** Android tells how much of the screen its bars and the camera cover. On its side, that can be on the left or right too. */
+function inset(top, bottom, left = 0, right = 0) { for (const [k, v] of Object.entries({ top, bottom, left, right })) document.documentElement.style.setProperty('--' + k, v + 'px'); if (app.view) app.stage(); }
 
 /* Nobody is looking: the app is covered, or nothing was touched for a minute. Then nothing is drawn at all, and the battery rests. */
 let last = 0, saved = 0, isDrawing = false, seen = 0;

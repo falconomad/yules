@@ -51,8 +51,9 @@ enum Courier {
         }
     }
 
+    /// The day is asked for in the calendar this iPhone uses. In a Buddhist one, for example, 2026 would be a year long gone.
     private static func trigger(_ day: String, _ hour: Int, _ minute: Int) -> UNCalendarNotificationTrigger? {
         guard let parts = Plan.parts(day, hour: hour, minute: minute), let date = parts.date, date > .now else { return nil }
-        return UNCalendarNotificationTrigger(dateMatching: DateComponents(year: parts.year, month: parts.month, day: parts.day, hour: hour, minute: minute), repeats: false)
+        return UNCalendarNotificationTrigger(dateMatching: Calendar.current.dateComponents([.month, .day, .hour, .minute], from: date), repeats: false)
     }
 }
