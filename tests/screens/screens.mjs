@@ -16,7 +16,8 @@ const site = createServer(async (ask, answer) => {
 await new Promise(done => site.listen(0, done));
 
 const ago = n => new Date(Date.now() - n * 864e5).toISOString().slice(0, 10), VERSION = (await readFile(join(WEB, 'legal.js'), 'utf8')).match(/\d{4}-\d\d-\d\d/)[0];
-const HER = { session: { access: 'a', refresh: 'r', until: 9e15, id: 'u1' } }, HIM = { token: 'a'.repeat(64) };
+const HER = { session: { access: 'a', refresh: 'r', until: 9e15, id: 'u1' } }, HIM = { token: 'a'.repeat(64), hello: true };
+const soon = new Date(Date.now() + 2.5 * 864e5).toISOString(), late = ago(1) + 'T10:00:00+00:00', code = (until, sent) => ({ ...HER, her: { her: { name: 'Ana', L: 28, P: 5, rem: {}, periods: [{ s: ago(12), e: null }] }, days: {}, week: [], invite: { code: 'ABCDE-FGH23', until, sent } } });
 const log = (n, mood, more) => ({ day: ago(n), mood, symptoms: [], flow: null, intimacy: null, mucus: null, pill: false, weight: null, temperature: null, note: null, ...more });
 
 /** The invented server. `now` is what this page needs to be different. */
@@ -24,10 +25,12 @@ function server({ mood = null, view = {}, ...now } = {}) {
   const profile = { name: 'Ana', cycle_length: 28, period_length: 5, cheeky: true, learns: true, reminders: {}, theme: 'mood', due_date: null, share_pregnancy: false, shares: ['mood', 'cramps'], paused: false, likes: ['tea', 'walk'], ...now.profile };
   const logs = [...(mood ? [log(0, mood)] : []), ...Array.from({ length: 40 }, (_, i) => log(i + 1, ['calm', 'happy', 'tired', 'irritated'][i % 4], i % 3 ? {} : { symptoms: ['cramps', 'headache'], weight: 60 + i / 10 }))];
   const answers = {
-    profiles: now.isNew ? [] : [profile], periods: [98, 70, 41, 12].map(n => ({ start_date: ago(n), end_date: ago(n - 4) })), day_logs: logs, partners: now.isAlone ? [] : [{ name: 'Tom', last_seen: new Date().toISOString() }],
+    profiles: now.isNew ? [] : [profile], periods: [98, 70, 41, 12].map(n => ({ start_date: ago(n), end_date: ago(n - 4) })), day_logs: logs, partners: now.isAlone ? [] : [{ name: 'Tom', last_seen: new Date().toISOString(), joined_at: now.joined || ago(60) + 'T10:00:00+00:00' }],
+    invites: now.invite ? [{ expires_at: now.invite }] : [],
     consents: now.asks ? [] : ['health', 'sharing'].map(what => ({ what, version: VERSION, given: true, at: new Date().toISOString() })),
     create_invite: 'ABCDE-FGH23', my_week: [{ day: ago(0), text: 'Hello.' }], partner_view: { name: 'Ana', mood, from_her: !!mood, symptoms: [], expecting: false, renew: false, ideas: ['Make her favourite hot drink and bring it to her.', 'Suggest a short walk.'], week: [{ day: ago(0), text: 'Small things count double.' }], ...view },
   };
+  answers.his_screen = answers.partner_view;
   return route => {
     const name = new URL(route.request().url()).pathname.split('/').pop(), body = answers[name] ?? null;
     return route.fulfill({ status: 200, headers: { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': '*' }, contentType: 'application/json', body: JSON.stringify(body) });
@@ -42,9 +45,15 @@ const PAGES = [
   ...MOODS.map(mood => ['her ' + mood, HER, { mood }]),
   ['calendar', HER, {}, [click('tab', 'calendar')]], ['diary', HER, {}, [click('tab', 'calendar'), click('open-day')]], ['insights', HER, {}, [click('tab', 'insights')]],
   ['partner', HER, {}, [click('tab', 'partner')]], ['invite', HER, { isAlone: true }, [click('tab', 'partner')]],
+  ['he is in', HER, { joined: new Date().toISOString() }, [click('tab', 'partner')]], ['paused', HER, { profile: { paused: true } }, [click('tab', 'partner')]],
+  ['her code', code(soon, false), { isAlone: true, invite: soon }, [click('tab', 'partner')]], ['her code is sent', code(soon, true), { isAlone: true, invite: soon }, [click('tab', 'partner')]],
+  ['one like', code(soon, true), { isAlone: true, invite: soon, mood: 'calm', profile: { likes: ['tea'] } }, [click('tab', 'partner')]],
+  ['her code has run out', code(late, true), { isAlone: true, invite: late }, [click('tab', 'partner')]], ['her code from another phone', HER, { isAlone: true, invite: soon }, [click('tab', 'partner')]],
+  ['his screen quiet', HER, {}, [click('tab', 'partner'), click('look')]], ['his screen', HER, { mood: 'tired', view: { symptoms: ['cramps', 'headache'] } }, [click('tab', 'partner'), click('look')]],
+  ['what he will see', code(soon, true), { isAlone: true, invite: soon }, [click('tab', 'partner'), click('look')]],
   ['settings', HER, {}, [click('settings')]], ...['cycle', 'reminders', 'looks', 'likes', 'privacy'].map(p => ['settings ' + p, HER, {}, [click('settings'), click('page', p)]]),
   ['pregnant', HER, { profile: { due_date: ago(-100) } }],
-  ['him quiet', HIM, {}], ...MOODS.map(mood => ['him ' + mood, HIM, { mood }]), ['his settings', HIM, {}, [click('settings')]],
+  ['him for the first time', { ...HIM, hello: null }, { mood: 'calm' }], ['him quiet', HIM, {}], ...MOODS.map(mood => ['him ' + mood, HIM, { mood }]), ['his settings', HIM, {}, [click('settings')]],
 ];
 
 /** What a person would trip over. Runs inside the page. */
@@ -158,6 +167,55 @@ await Promise.all([
     if (await page.evaluate(() => !document.querySelector('.top').inert)) return 'the page behind the question can still be reached';
     await page.keyboard.press('Escape');
     if (await page.evaluate(() => document.querySelector('.sheet') || document.querySelector('.top').inert)) return 'Escape doesn’t close it';
+  }),
+  use('his first day: the sheet comes once, also when news arrives meanwhile', { token: HIM.token }, {}, {}, async page => {
+    const sheet = () => page.locator('.sheet').count(), text = await page.locator('.sheet').innerText();
+    if (!text.includes('what Ana chooses to tell you') || !text.includes('Make her favourite hot drink')) return 'it says something else: ' + text;
+    await page.evaluate(() => { S.him.sign = 'old'; return app.refresh(); });
+    if (await sheet() !== 1) return 'news takes the sheet away unread, or brings two';
+    if (!await page.evaluate(() => back())) return 'Android’s back doesn’t close it';
+    if (await sheet()) return 'it stays';
+    await page.reload();
+    await page.waitForFunction(() => app.view === 'him' && !app.fetching);
+    if (await sheet()) return 'it comes a second time';
+  }),
+  use('her look at his screen changes nothing of hers', HER, { mood: 'tired', view: { symptoms: ['cramps'] } }, {}, async page => {
+    await page.locator('[data-a="tab"][data-v="partner"]').click();
+    const plans = () => page.evaluate(() => JSON.stringify((window.nativeCalls || []).filter(c => c[0] === 'plan'))), before = await plans();
+    await page.locator('[data-a="look"]').click();
+    await page.waitForFunction(() => app.view === 'peek');
+    const seen = await page.evaluate(() => [app.who, app.ui.innerText]);
+    if (seen[0] !== 1 || !/This is Tom’s phone today[^]*Ana is tired[^]*A warm water bottle/.test(seen[1])) return 'it isn’t his screen: ' + seen;
+    await page.locator('[data-a="tip"]').click();
+    if (!(await page.evaluate(() => app.ui.innerText)).includes('Make her favourite hot drink')) return 'she can’t see his other ideas';
+    await page.evaluate(() => { document.querySelector('.hold').click(); return app.refresh(); });
+    if (await page.evaluate(() => app.view !== 'peek' || S.done || S.him || document.querySelector('.hold.done'))) return 'something can be done on it, or it goes away by itself';
+    if (!await page.evaluate(() => back()) || await page.evaluate(() => app.who || app.view !== 'her' || app.tab !== 'partner' || S.peek || app.el.classList.contains('look'))) return 'the way back is wrong';
+    if (await plans() !== before) return 'her widget and notifications became his';
+  }),
+  use('her code: send it, mark what is nice, and cancel it', HER, { isAlone: true }, {}, async page => {
+    await page.route('**/rest/v1/invites*', route => route.fulfill({ status: 200, headers: { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': '*' }, contentType: 'application/json', body: JSON.stringify(window_ ? [{ expires_at: window_ }] : []) }));
+    let window_ = null;
+    const text = () => page.evaluate(() => app.ui.innerText), tap = a => page.locator(`[data-a="${a}"]`).first().click();
+    await page.locator('[data-a="tab"][data-v="partner"]').click();
+    window_ = soon;
+    await tap('code');
+    await page.waitForFunction(() => S.invite?.until);
+    if (!/ABCDE-FGH23[^]*Works once, until \w+day, \d\d:\d\d/.test(await text())) return 'it doesn’t say until when: ' + await text();
+    await tap('share');
+    const sent = await page.evaluate(() => nativeCalls.filter(c => c[0] === 'share').pop()[1]);
+    if (!/small ideas[^]*never my calendar[^]*need an account[^]*ABCDE-FGH23[^]*until \w+day/.test(sent)) return 'the message doesn’t explain itself: ' + sent;
+    if (!/Waiting for him[^]*nice for you/i.test(await text())) return 'nothing says that she is waiting';
+    if (await page.locator('[data-a="like"][aria-pressed="true"]').count() !== 2) return 'the marks aren’t hers';
+    // Opened again: the code is still there, although the server can't say it.
+    await page.reload();
+    await page.waitForFunction(() => app.view === 'her' && !app.fetching);
+    await page.locator('[data-a="tab"][data-v="partner"]').click();
+    if (!(await text()).includes('ABCDE-FGH23')) return 'the code is gone after opening Yules again';
+    window_ = null;
+    await tap('cancel-code');
+    await page.waitForFunction(() => !S.invite && !app.jobs.size);
+    if (!(await text()).includes('Let someone in')) return 'a cancelled code stays';
   }),
   use('his idea can be finished without holding', HIM, {}, {}, async page => {
     await page.evaluate(() => document.querySelector('.hold').click());

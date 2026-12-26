@@ -90,7 +90,7 @@ const Core = (() => {
     const from = Math.max(0, periods.length - 13), recent = periods.slice(from), all = points(entries.filter(e => e.mood && e.day <= now), recent), past = all.filter(p => p.length !== null);
     const worth = past.length >= LEAST && new Set(past.map(p => p.i)).size >= 2 && isWorthIt(all, recent), open = recent.length - 1;
     return {
-      worth, entries: past.length,
+      worth, entries: past.length, least: LEAST,
       mood(day) {
         const a = day - recent[open].s;
         // Only inside the cycle that is running now. If the period is late, nothing is known about the day.

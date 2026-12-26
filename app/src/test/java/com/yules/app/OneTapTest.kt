@@ -217,6 +217,16 @@ class OneTapTest {
         assertEquals("", widget(360, 170).findViewById<TextView>(R.id.text).text.toString())
     }
 
+    @Test fun hisFirstIdeaIsTheOneOnThePage() {
+        val ideas = JSONArray().put("Bring her some tea.")
+        assertEquals("a plan from an older page", "Bring her some tea.", Store.plan(phone)!!.firstIdea(listOf("cramps"), ideas))
+        plan { put("role", "him").put("tips", JSONObject().put("cramps", "A warm water bottle?")) }
+        val plan = Store.plan(phone)!!
+        assertEquals("A warm water bottle?", plan.firstIdea(listOf("flirty", "cramps"), ideas))
+        assertEquals("Bring her some tea.", plan.firstIdea(listOf("flirty"), ideas))
+        assertNull(plan.firstIdea(emptyList(), null))
+    }
+
     @Test @Config(qualifiers = "xhdpi") fun pictures() {
         keep(widget(), 170, 170, "small"); keep(widget(360, 170), 360, 170, "wide"); keep(widget(360, 120), 360, 120, "flat"); keep(widget(130, 130), 130, 130, "tiny")
         keep(show(ask().contentView), 340, 48, "folded"); plan(hidden = false); news.cancelAll(); keep(show(ask().bigContentView), 340, 130, "open")
