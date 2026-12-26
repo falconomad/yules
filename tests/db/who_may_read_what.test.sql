@@ -13,4 +13,8 @@ do $$ declare f text; t text; begin
   -- Everything a phone without a login may call. A new function has to be added here on purpose.
   select string_agg(p.proname, ',' order by p.proname) into f from pg_proc p where p.pronamespace = 'public'::regnamespace and has_function_privilege('anon', p.oid, 'execute');
   perform pg_temp.ok(f = 'partner_device,partner_key,partner_leave,partner_view,redeem_invite', 'open without a login: ' || f);
+  -- What works for anybody's number is only for the other functions.
+  foreach t in array array['what_he_sees(uuid, date)','his_day(uuid, date)','message_for_him(uuid, date)','shown_to_him(uuid)','his_owner(text)'] loop
+    perform pg_temp.ok(not has_function_privilege('authenticated', 'public.' || t, 'execute'), 'open with any login: ' || t);
+  end loop;
 end $$;

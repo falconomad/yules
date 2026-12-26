@@ -1,13 +1,13 @@
 # Yules
 
-A cycle app for couples. She enters one date and Pip acts out the mood of every day. He joins with her secret code and gets one mission a day from Bo. He can only look, and he only learns what she says herself.
+A cycle app for couples. She enters one date and Pip acts out the mood of every day. He joins with her secret code and gets a few small ideas a day from Bo. He can only look, and he only learns what she says herself.
 
 | Folder | What it is |
 |---|---|
 | `web/` | The screens and the characters. Both apps use this same folder. |
 | `ios/` | iPhone app and widget. Open `ios/Yules.xcodeproj` in Xcode. |
 | `app/` | Android app and widget. Open this whole folder in Android Studio. |
-| `supabase/migrations/` | The database, step by step. All of it is live, except the last three: see below. |
+| `supabase/migrations/` | The database, step by step. Everything up to `reliable_syncing` is live. The rest waits: see below. |
 | `supabase/functions/tell-partner/` | Tells his phone at once when she says how she feels. An older version is live. |
 | `supabase/functions/good-morning/` | Wakes his phone before his morning message, without a word. Not live yet. |
 | `design/` | The approved prototype. |
@@ -51,8 +51,15 @@ A cycle app for couples. She enters one date and Pip acts out the mood of every 
 - The daily messages live in the table `messages`. Change them there and no app update is needed.
 - If Pip or Bo change their look, the pictures for widgets and notifications have to be made again (`ios/Link/Characters.xcassets`, `app/src/main/res/drawable-nodpi`).
 
+## Letting him in
+- Her code works once, for three days, and she can cancel it. The server only knows its hash and until when it is good, so the letters are kept on the phone she made it on. That phone reminds her once, on the evening before it runs out.
+- While she waits she can mark what is nice for her. When he has joined she hears it once, with his name, so she notices if somebody else used the code.
+- He gets one sheet the first time: what Bo does, and what he will never see.
+- **See his screen** shows her what his phone shows today. Both come from `what_he_sees` in the database, so they can't differ. It doesn't count as his visit, and it never tells her whether he has looked or what he has done.
+
 ## His messages and ideas
-- Every line is in `supabase/migrations/20261226030000_his_daily_experience.sql`, as an opening, a closing or an idea for a situation. New lines need no app update. The rules for them: suggest, never order; never explain her by her cycle; always leave room for a no.
+- Every line is in `supabase/migrations/20261226030000_his_daily_experience.sql`, and the ideas for a day without news in `20261226050000_a_warmer_start.sql`, as an opening, a closing or an idea for a situation. New lines need no app update. The rules for them: suggest, never order; never explain her by her cycle; always leave room for a no; never hint that she has said nothing.
+- The page, the widget and the Watch begin with the same idea (`ideasOf` in `web/screens.js`, `firstIdea` on the phones).
 - The server remembers for 60 days which lines he got, so that no message comes back earlier. It chooses only from what he may see. On a day she keeps to herself he gets the same as on a day she writes nothing.
 - She can mark what she likes under Settings. It decides which ideas he gets, and he never sees the list.
 
@@ -108,8 +115,8 @@ select cron.schedule('good-morning', '*/15 * * * *', $$
     headers := jsonb_build_object('x-morning-key', (select decrypted_secret from vault.decrypted_secrets where name = 'morning_key'))) $$);
 ```
 
-## Put `consent_and_sharing`, `no_estimates_on_the_server`, `his_daily_experience` and `same_moment` live
-Do this, in this order, right before the new app is installed on her phone, not earlier. From then on he gets only neutral ideas until she has agreed in the new app, and the old app can't ask her. The new app doesn't work without the first three. `same_moment` fixes a rare mistake and may also go live earlier, on its own.
+## Put `consent_and_sharing`, `no_estimates_on_the_server`, `his_daily_experience`, `same_moment` and `a_warmer_start` live
+Do this, in this order, right before the new app is installed on her phone, not earlier. From then on he gets only neutral ideas until she has agreed in the new app, and the old app can't ask her. The new app doesn't work without the first three and `a_warmer_start`. `same_moment` fixes a rare mistake and may also go live earlier, on its own.
 
 ## Turn on the forgotten password
 Yules asks for a code, but Supabase only sends a link by default.

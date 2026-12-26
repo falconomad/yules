@@ -30,7 +30,7 @@ The same facts for "App Privacy" (Apple) and "Data safety" (Google). The iPhone 
 - **Regulated medical device (Apple):** [needed for new apps in "Health & Fitness"](https://developer.apple.com/news/?id=nyqbfz1y). Answer "No". Yules must then never be advertised for contraception or diagnosis. Let the specialist confirm this answer.
 - **Age:** 16 or older. She confirms it before the first entry.
 - **Android version:** [Google asks for Android 16](https://developer.android.com/google/play/requirements/target-sdk) since 31 August 2026. Done.
-- **For the reviewers:** they need an account for her with a few entries, and a fresh secret code for him. The code lasts 24 hours, so say how to make a new one.
+- **For the reviewers:** they need an account for her with a few entries, and a fresh secret code for him. The code lasts three days, so say how to make a new one.
 
 ## Crashes
 There is no crash service in the app. Apple and Google collect crashes themselves from people who allow it: Xcode, Window, Organizer, and Play Console, Android vitals. An error's own words could contain an entry, so Android removes them first (`Yules.kt`).

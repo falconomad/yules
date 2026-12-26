@@ -77,6 +77,10 @@ class Plan(val json: JSONObject) {
     val canUndo get() = !isHis && held > System.currentTimeMillis()
     val today get() = days.firstOrNull { it.day == key() }
 
+    /** Today's first idea, the same as on the page: a sign she shares comes before the ideas from the server. The words for the signs come from the page. */
+    fun firstIdea(symptoms: List<String>, ideas: JSONArray?): String? =
+        symptoms.firstNotNullOfOrNull { json.optJSONObject("tips")?.text(it) } ?: ideas?.optString(0)?.ifEmpty { null }
+
     private fun lines(name: String, hour: Int, minute: Int): List<Line> {
         val list = json.optJSONArray(name) ?: JSONArray()
         return (0 until list.length()).map { list.getJSONObject(it) }.map { Line(it.getString("day"), it.optInt("hour", hour), it.optInt("minute", minute), it.text("text"), it.text("mood"), it.text("idea")) }
@@ -108,7 +112,7 @@ object Server {
             val mood = with(Plan) { view.text("mood") }
             val week = view.getJSONArray("week")
             for (i in 0 until week.length()) week.getJSONObject(i).put("mood", if (i > 0) JSONObject.NULL else if ("flirty" in symptoms) "flirty" else mood ?: JSONObject.NULL)
-            view.optJSONArray("ideas")?.optString(0)?.ifEmpty { null }?.let { week.optJSONObject(0)?.put("idea", it) }
+            old.firstIdea(symptoms, view.optJSONArray("ideas"))?.let { week.optJSONObject(0)?.put("idea", it) }
             // The same text as `sign` in screens.js.
             val sign = listOf(mood ?: "", view.getBoolean("from_her").toString(), symptoms.joinToString(",")).joinToString(",")
             // He may have changed a setting or left while the answer was on its way.

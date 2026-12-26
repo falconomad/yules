@@ -11,6 +11,12 @@ let today = "2026-12-26", card = Card(plan(), done: nil, day: today)
 ok(card.role == .him && card.text == words && card.idea == "Bring her some tea." && !card.isDone, "his card is wrong")
 ok(Card(plan(bare: true), done: nil, day: today).text == nil, "the words show although he hides them")
 
+// Yules closed: the first idea is the one on the page
+var closed = plan()
+ok(closed.firstIdea(["cramps"], ["Tea."]) == "Tea.", "a plan from an older page has no idea")
+closed.tips = ["cramps": "A warm water bottle?"]
+ok(closed.firstIdea(["flirty", "cramps"], ["Tea."]) == "A warm water bottle?" && closed.firstIdea(["flirty"], ["Tea."]) == "Tea." && closed.firstIdea([], nil) == nil, "widget and page name different ideas")
+
 // The watch face: the same picture whatever she says, and none of her words
 for mood in ["happy", "tired", "irritated", "flirty", nil] { ok(Card(plan(mood: mood), done: nil, day: today).face == "bo-hello", "the watch face gives her mood away") }
 ok(Card(plan("her"), done: nil, day: today).face == "pip-hello", "hers shows Bo")

@@ -73,7 +73,8 @@ enum Server {
             plan.name = v.name
             // The same text as `sign` in screens.js.
             plan.sign = [v.mood ?? "", String(v.from_her), v.symptoms.joined(separator: ",")].joined(separator: ",")
-            plan.days = v.week.enumerated().map { Plan.Day(day: $1.day, text: $1.text, mood: $0 == 0 ? look : nil, idea: $0 == 0 ? v.ideas?.first : nil) }
+            let idea = plan.firstIdea(v.symptoms, v.ideas)
+            plan.days = v.week.enumerated().map { Plan.Day(day: $1.day, text: $1.text, mood: $0 == 0 ? look : nil, idea: $0 == 0 ? idea : nil) }
             Store.plan = plan
             return (old, plan, v.from_her)
         }
