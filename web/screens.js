@@ -170,6 +170,12 @@ async function renewKey() {
 }
 /** `stays`: her login ran out, but what she wrote down offline must survive until she is back. */
 async function forget(stays) {
+  // Until the next page is there, the old one still shows, with nothing behind it any more. No button of it may do anything.
+  const was = app.ui.classList.contains('busy');
+  app.ui.classList.add('busy');
+  try { await clear(stays); } finally { if (!was) app.ui.classList.remove('busy'); }
+}
+async function clear(stays) {
   Object.assign(S, { her: null, him: null, days: {}, partner: null, seen: null, consent: null, code: null, week: [], token: null, done: null, half: null, theme: 'mood', cheeky: true });
   if (!stays) S.outbox = [];
   for (const k of ['her', 'him', 'token', 'done', 'asked', ...(stays ? [] : ['lock'])]) await save(k, null);
@@ -247,6 +253,7 @@ class App extends Tracker {
 
   draw() {
     const v = this.view, legal = '<p class="facts center" style="font-size:.8125rem"><button class="quiet" type="button" data-a="legal" data-v="privacy">Privacy policy</button> · <button class="quiet" type="button" data-a="legal" data-v="terms">Terms</button></p>', gap = '<div class="gap"></div>', back = '<div class="top"><button class="quiet" data-a="back">Back</button></div>', err = '<p class="err" role="alert"></p>';
+    if (['her', 'feel', 'diary'].includes(v) ? !S.her : v === 'him' ? !S.him : v === 'settings' && !S.her && !S.him) return;       // gone a moment ago: the next page is on its way
     this.shownDay = iso(today());
     if (v === 'her') return this.her();
     if (v === 'him') {
@@ -373,6 +380,7 @@ class App extends Tracker {
     b.addEventListener('contextmenu', e => e.preventDefault());
   }
   finish() {
+    if (!S.him) return;
     S.done = { day: iso(today()), tips: [...(S.done?.day === iso(today()) ? S.done.tips : []), this.mission] };
     this.done = JSON.stringify(S.done);
     save('done', S.done);
@@ -478,7 +486,7 @@ class App extends Tracker {
     });
   }
   typed(name, value) {
-    if (!value) return;
+    if (!value || (!S.her && !S.him)) return;
     if (name === 'his') { S.his.at = value; save('his', S.his); return publish(); }
     if (name === 'due') {
       if (!expecting()) { this.dueDraft = value; return; }
@@ -683,7 +691,7 @@ class App extends Tracker {
       case 'remove':
         return this.run(b, async () => { await api.hers('partners?name=not.is.null', { method: 'DELETE' }); S.partner = null; S.code = null; S.consent = { ...S.consent, sharing: null }; this.draw(); fetchHer().catch(() => {}); });
       case 'poke': return this.perform();
-      case 'undone': S.done.tips = S.done.tips.filter(t => t !== this.mission); save('done', S.done); return this.him();
+      case 'undone': S.done = { day: iso(today()), tips: (S.done?.tips || []).filter(t => t !== this.mission) }; this.done = JSON.stringify(S.done); save('done', S.done); return this.him();
       case 'tip': this.ti++; return this.him();
       case 'shut': for (const x of u.querySelectorAll('.dim,.sheet')) x.remove(); for (const x of u.children) x.inert = false; return this.view === 'settings' ? this.draw() : undefined;
       case 'quiet': S.quiet = S.quiet === false; save('quiet', S.quiet); b.setAttribute('aria-checked', S.quiet); return void publish();

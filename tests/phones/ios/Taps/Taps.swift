@@ -105,6 +105,11 @@ final class Taps: XCTestCase {
         begin("I have a secret code", then: "Let me in")
         write("Tom", into: app.textFields["Your name"])
         write("ABCDE12345", into: app.textFields["Secret code"])
+        // The keyboard is open, and the button has to be above it, on the page.
+        sleep(2)
+        picture("keyboard")
+        XCTAssertGreaterThanOrEqual(app.textFields["Your name"].frame.minY, 0, "The page was pushed out at the top")
+        XCTAssertLessThan(app.buttons["Let me in"].frame.maxY, app.keyboards.firstMatch.frame.minY, "The keyboard hides the button")
         for _ in 1...6 where app.buttons["Let me in"].exists { app.buttons["Let me in"].tap(); sleep(3) }    // the connection is bad, and three in ten codes are wrong
         inside("him")
         tapAround(120, "him")

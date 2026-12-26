@@ -54,7 +54,10 @@ adb logcat -d > "$out/log.txt"
 if grep -E 'Renderer process .*(crash|gone)|Render process.*crash|FATAL EXCEPTION|ANR in com.yules' "$out/log.txt"; then
   adb shell dumpsys package com.google.android.webview | grep -m1 versionName || true
   grep -E -B12 -A6 'Renderer process .*crash' "$out/log.txt" | cut -c1-220 | head -120
-  adb logcat -d -b crash | cut -c1-200 | head -80
+  # Which kind of end it was is in the first lines, and all of it in the engine's own report.
+  adb logcat -d | grep -E 'Fatal signal|chromium.*(FATAL|OOM)|lowmemorykiller|SharedImage|onTrimMemory' | cut -c1-240 | tail -20 || true
+  adb logcat -d -b crash | grep -v crashpad: | cut -c1-240 | head -60
+  echo "The engine's report:"; adb logcat -d -b crash | grep crashpad: | sed 's/.*crashpad: //'
   echo "FAIL  see above"; exit 1
 fi
 if grep -E 'chromium.*(Uncaught|SyntaxError|TypeError)' "$out/log.txt"; then echo "FAIL  an error in the page"; exit 1; fi

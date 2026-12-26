@@ -102,12 +102,17 @@ final class Bridge: NSObject, WKScriptMessageHandlerWithReply, WKNavigationDeleg
     /// How large the person wants letters to be. 1 is the usual size.
     private var letters: Double { UIFontMetrics(forTextStyle: .body).scaledValue(for: 100) / 100 }
     private var zoom: NSKeyValueObservation?
+    private var place: NSKeyValueObservation?
     private var size: NSObjectProtocol?
 
     /// Two fingers enlarge the page, and then it can be moved. The rest of the time it stays where it is.
     func watch(_ web: WKWebView) {
         zoom = web.scrollView.observe(\.zoomScale) { view, _ in
             MainActor.assumeIsolated { view.isScrollEnabled = view.zoomScale > 1.01 }
+        }
+        // For the keyboard the page makes itself shorter. iOS would push it up as well, and the button below the field would be gone.
+        place = web.scrollView.observe(\.contentOffset) { view, _ in
+            MainActor.assumeIsolated { if view.zoomScale <= 1.01, !view.isZooming, view.contentOffset != .zero { view.contentOffset = .zero } }
         }
         size = NotificationCenter.default.addObserver(forName: UIContentSizeCategory.didChangeNotification, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated {

@@ -46,7 +46,11 @@ async function person(n) {
       window.addEventListener('unhandledrejection', e => console.error('unhandled: ' + (e.reason?.stack || e.reason)));
     }, [isHis ? (rnd() < .7 ? { token: 'a'.repeat(64) } : {}) : w.profile ? { session: { access: 'a', refresh: 'r', until: 9e15, id: 'u1' } } : {}]);
     await page.route('https://*.supabase.co/**', line(w, rnd));
-    const open = () => page.goto(`http://localhost:${site.address().port}/index.html`);
+    const open = async () => {
+      await page.goto(`http://localhost:${site.address().port}/index.html`);
+      // A real phone needs a moment for everything it is asked, longest for keeping something.
+      await page.evaluate(() => { const real = native; window.native = async (what, value) => { await new Promise(done => setTimeout(done, what === 'save' ? 25 : 4)); return real(what, value); }; });
+    };
     await open();
     for (let i = 0; i < taps && !found.size; i++) {
       if (i % 40 === 0) w.bad = [0, .1, .4, 0][i / 40 % 4];

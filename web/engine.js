@@ -152,7 +152,7 @@ class Phone{
  stage(){const g=$('.gap',this.ui);this.unseen=!g||g.offsetHeight<60;if(!g)return void(this.cv.style.visibility='hidden');const w=g.offsetWidth,h=g.offsetHeight,s=Math.max(110,Math.min(w+(this.wide?20:70),h*1.3+20,620));this.cv.style.visibility=h<60?'hidden':'visible';this.place(g.offsetTop+h/2-s/2-s*.02,s,g.offsetLeft+w/2+'px')}
  get wide(){return this.el.clientWidth>this.el.clientHeight||this.el.clientWidth>=700}
 
- pick(n){const L=S.her.L;n=Math.max(1,Math.min(L,n));if(n===this.day)return;this.day=n;buzz('tick');this.cyc()}
+ pick(n){if(!S.her)return;const L=S.her.L;n=Math.max(1,Math.min(L,n));if(n===this.day)return;this.day=n;buzz('tick');this.cyc()}
  /** Only a line to slide along. It says nothing about any day. */
  arc(d){return .2+.55*Math.sin(Math.PI*(d-1)/(S.her.L-1))}
  cyc(){const{L,P}=S.her,n=this.day,real=dayNow(),now=Math.min(L,real),is=n===now,u=this.ui,date=plus(today(),n-now),e=S.days[iso(date)],l=e?.mood?e:null,g=l||(is&&real>L)?null:guess(date),md=l?(l.sym.includes('flirty')?'flirty':l.mood):null,m=MOODS[md],{acc}=shades(THEMES[S.theme]||(m||HELLO).her),late=diff(today(),due()),left=-late;
