@@ -10,6 +10,8 @@ trap 'kill $server' EXIT
 adb reverse tcp:8787 tcp:8787
 adb install -r app/build/outputs/apk/debug/app-debug.apk
 adb shell pm grant $app android.permission.POST_NOTIFICATIONS 2>/dev/null || true
+# A small screen: here the 3D is drawn by the processor, and a large one would keep all of it busy.
+adb shell wm size 480x1040; adb shell wm density 200
 adb logcat -G 16M; adb logcat -c
 alive() { adb shell pidof $app > /dev/null || { echo "FAIL  the app is gone $1"; adb logcat -d -b crash | tail -60; exit 1; }; }
 picture() { adb exec-out screencap -p > "$out/$1.png"; }
@@ -20,18 +22,30 @@ person() {      # name, what the phone has kept
   adb shell pm clear $app > /dev/null
   adb shell pm grant $app android.permission.POST_NOTIFICATIONS 2>/dev/null || true
   printf '%s' "<?xml version='1.0' encoding='utf-8' standalone='yes' ?><map>$2</map>" | adb shell "run-as $app sh -c 'mkdir -p shared_prefs && cat > shared_prefs/yules.xml'"
-  start; sleep 12; alive "after opening ($1)"; picture "$1-1-open"
+  start; sleep 15; alive "after opening ($1)"; picture "$1-1-open"
   local before after; before=$(memory)
   for round in 1 2 3 4; do
-    adb shell monkey -p $app -s $((round * 77)) --throttle 60 --pct-touch 72 --pct-motion 14 --pct-rotation 3 --pct-nav 0 --pct-majornav 5 --pct-syskeys 0 --pct-appswitch 4 --pct-anyevent 0 --pct-trackball 0 --pct-flip 0 --pct-pinchzoom 2 1200 > "$out/$1-monkey-$round.txt" 2>&1 \
-      || { echo "FAIL  $1, round $round"; grep -E -A25 'CRASH|NOT RESPONDING' "$out/$1-monkey-$round.txt" | head -40; adb shell dumpsys dropbox --print data_app_anr 2>/dev/null | grep -A45 '^"main"' | head -60; picture "$1-failed"; exit 1; }
-    if grep -E 'CRASH|NOT RESPONDING' "$out/$1-monkey-$round.txt"; then exit 1; fi
+    adb shell monkey -p $app -s $((round * 77)) --ignore-timeouts --throttle 60 --pct-touch 72 --pct-motion 14 --pct-rotation 3 --pct-nav 0 --pct-majornav 5 --pct-syskeys 0 --pct-appswitch 4 --pct-anyevent 0 --pct-trackball 0 --pct-flip 0 --pct-pinchzoom 2 1200 > "$out/$1-monkey-$round.txt" 2>&1 \
+      || { echo "FAIL  $1, round $round"; grep -E -A25 'CRASH|NOT RESPONDING' "$out/$1-monkey-$round.txt" | head -40; adb shell dumpsys dropbox --print data_app_anr 2>/dev/null | grep -m1 -A45 '^"main"' || true; picture "$1-failed"; exit 1; }
+    # Google's own apps sometimes don't respond on such a slow phone. Only Yules counts.
+    if grep -qE "(CRASH|NOT RESPONDING): $app" "$out/$1-monkey-$round.txt"; then
+      grep -m1 -A40 -E "(CRASH|NOT RESPONDING): $app" "$out/$1-monkey-$round.txt" || true
+      adb shell dumpsys dropbox --print data_app_anr 2>/dev/null | grep -m1 -A45 '^"main"' || true; echo "FAIL  $1, round $round"; exit 1
+    fi
     adb shell input keyevent HOME; sleep 2; start; sleep 3; alive "after coming back ($1)"; picture "$1-2-round-$round"
   done
   after=$(memory)
   echo "$1: memory $before KB, after $((4 * 1200)) touches $after KB"
   [ "$after" -lt $((before * 2 + 100000)) ] || { echo "FAIL  the memory keeps growing"; exit 1; }
 }
+# A phone whose engine for pages hasn't been updated for years gets a sentence. Nothing more can be tested there.
+start; sleep 15; alive "after the first opening"
+adb shell uiautomator dump /sdcard/page.xml > /dev/null 2>&1 || true
+if adb shell cat /sdcard/page.xml 2>/dev/null | grep -q "Please update"; then
+  adb shell input keyevent HOME; sleep 2; start; sleep 5; alive "after coming back"; picture old-engine
+  if adb logcat -d | grep -E 'FATAL EXCEPTION|ANR in com.yules'; then exit 1; fi
+  echo "ok    Android $(adb shell getprop ro.build.version.release), with an old engine"; exit 0
+fi
 person her '<string name="session">{"access":"a","refresh":"r","until":9000000000000,"id":"u1"}</string>'
 person him "<string name=\"token\">\"$(printf 'a%.0s' $(seq 64))\"</string>"
 adb logcat -d > "$out/log.txt"

@@ -16,6 +16,7 @@ import android.view.HapticFeedbackConstants
 import android.view.Gravity
 import android.view.View
 import android.view.WindowInsets
+import android.view.WindowInsetsController
 import android.view.WindowManager
 import android.webkit.JavascriptInterface
 import android.webkit.RenderProcessGoneDetail
@@ -39,6 +40,7 @@ import kotlin.concurrent.thread
 open class MainActivity : Activity() {
     private lateinit var root: FrameLayout
     private var web: WebView? = null
+    private var excuse: View? = null
 
     // How much the status bar and the navigation bar cover, in the page's own units.
     @Volatile private var top = 0
@@ -90,6 +92,11 @@ open class MainActivity : Activity() {
         val bright = if (isNight) 0 else View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR or View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
         @Suppress("DEPRECATION")
         root.systemUiVisibility = View.SYSTEM_UI_FLAG_LAYOUT_STABLE or View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN or View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION or bright
+        // Newer versions of Android have their own way to say it, and it wins.
+        if (Build.VERSION.SDK_INT >= 30) {
+            val signs = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
+            window.decorView.windowInsetsController?.setSystemBarsAppearance(if (isNight) 0 else signs, signs)
+        }
     }
 
     private fun looks() = JSONObject().put("letters", resources.configuration.fontScale.toDouble()).put("night", isNight)
@@ -139,6 +146,7 @@ open class MainActivity : Activity() {
         web = null
         val gap = (32 * resources.displayMetrics.density).toInt()
         val text = TextView(this).apply { text = getString(R.string.too_old); textSize = 18f; setTextColor(getColor(R.color.letters)); gravity = Gravity.CENTER; setPadding(gap, gap, gap, gap) }
+        excuse = text
         root.addView(text, 0, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
     }
 
@@ -148,6 +156,8 @@ open class MainActivity : Activity() {
 
     override fun onStart() {
         super.onStart()
+        // She may come back from the update she was asked for.
+        excuse?.let { root.removeView(it); excuse = null; open() }
         if (!isLocking) return hideDoor()
         // Nothing of the page in the list of recent apps either.
         window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
@@ -287,7 +297,7 @@ open class MainActivity : Activity() {
 
         /** An engine that hasn't been updated for years can't read the page at all. */
         override fun onPageFinished(view: WebView, url: String) {
-            view.evaluateJavascript("typeof window.back") { if (it == "\"undefined\"" && view === web) sorry() }
+            view.evaluateJavascript("!window.back||!('inert' in document.body)") { if (it == "true" && view === web) sorry() }
         }
 
         /** Android may end the page to save memory. Then it is opened again. */

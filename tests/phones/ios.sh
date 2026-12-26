@@ -12,12 +12,22 @@ xcrun simctl boot "$phone" || true
 # Signed for the simulator only, so that the app may use its keychain and its shared folder.
 xcodebuild -quiet -project ios/Yules.xcodeproj -scheme Yules -destination "id=$phone" -configuration Debug -derivedDataPath build/ios CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM= PROVISIONING_PROFILE_SPECIFIER= build
 xcrun simctl bootstatus "$phone" -b > /dev/null
-xcrun simctl install "$phone" build/ios/Build/Products/Debug-iphonesimulator/Yules.app
 began=$(date '+%Y-%m-%d %H:%M:%S')
 bad=0
-xcodebuild -project tests/phones/ios/Taps.xcodeproj -scheme Taps -destination "id=$phone" -derivedDataPath build/taps -resultBundlePath "$out/taps.xcresult" test > "$out/taps.txt" 2>&1 || bad=1
-grep -E "Test Case|error:|There is no|crashed" "$out/taps.txt" | head -40
-xcrun xcresulttool export attachments --path "$out/taps.xcresult" --output-path "$out/taps" || true
+for who in testHer testHim; do
+  # Installed anew for each. Whoever used it before must be gone.
+  xcrun simctl uninstall "$phone" $app
+  xcrun simctl install "$phone" build/ios/Build/Products/Debug-iphonesimulator/Yules.app
+  xcodebuild -project tests/phones/ios/Taps.xcodeproj -scheme Taps -destination "id=$phone" -derivedDataPath build/taps -resultBundlePath "$out/$who.xcresult" -only-testing:Taps/Taps/$who test > "$out/$who.txt" 2>&1 || {
+    bad=1
+    grep -A40 "There is no\|never got in" "$out/$who.txt" | head -60 || true
+    # What is it doing at this moment?
+    pid=$(pgrep -x Yules | head -1 || true); [ -n "$pid" ] && sample "$pid" 2 -file "$out/$who-sample.txt" > /dev/null 2>&1 && grep -m1 -A45 "Call graph" "$out/$who-sample.txt" || true
+    xcrun simctl spawn "$phone" log show --last 3m --style compact --predicate 'process == "Yules" AND messageType >= 16' 2>/dev/null | cut -c1-240 | tail -40 || true
+  }
+  grep -E "Test Case|error:|There is no|crashed" "$out/$who.txt" | head -40 || true
+  xcrun xcresulttool export attachments --path "$out/$who.xcresult" --output-path "$out/$who" > /dev/null || true
+done
 xcrun simctl spawn "$phone" log show --start "$began" --style compact --predicate 'process == "Yules" OR eventMessage CONTAINS "WebContent"' > "$out/log.txt" 2>/dev/null || true
 if grep -iE 'WebProcessProxy.*(didClose|crash)|processDidTerminate.*crash' "$out/log.txt" | head; then echo "      (the page was closed: see above)"; fi
 if ls ~/Library/Logs/DiagnosticReports 2>/dev/null | grep -i yules; then echo "FAIL  a crash report"; cp ~/Library/Logs/DiagnosticReports/*ules* "$out/"; bad=1; fi

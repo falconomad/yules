@@ -64,6 +64,16 @@ final class Taps: XCTestCase {
         XCTAssert(app.buttons["Settings"].exists, "\(who) never got in:\n" + app.debugDescription)
     }
 
+    /// Closed and opened again, something has to be there within some seconds, every time.
+    private func openAgain() {
+        for i in 1...6 {
+            app.terminate()
+            app.launch()
+            if !app.webViews.buttons.firstMatch.waitForExistence(timeout: 30) { picture("empty \(i)"); XCTFail("There is no page after opening it \(i) times:\n" + app.debugDescription) }
+        }
+        picture("opened again")
+    }
+
     func testHer() {
         picture("welcome")
         tap("I track my cycle", wait: 40)
@@ -74,6 +84,7 @@ final class Taps: XCTestCase {
         for _ in 1...4 where app.buttons["Sign in"].exists { sleep(4); answerSystem(); if app.buttons["Sign in"].exists { app.buttons["Sign in"].tap() } }      // the connection is bad
         inside("her")
         tapAround(160, "her")
+        openAgain()
     }
 
     func testHim() {
@@ -83,5 +94,6 @@ final class Taps: XCTestCase {
         for _ in 1...6 where app.buttons["Let me in"].exists { app.buttons["Let me in"].tap(); sleep(3) }    // the connection is bad, and three in ten codes are wrong
         inside("him")
         tapAround(120, "him")
+        openAgain()
     }
 }
