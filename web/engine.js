@@ -66,7 +66,8 @@ class Phone{
   const g=this.g=c.getContext('webgl2',{premultipliedAlpha:true,antialias:false,preserveDrawingBuffer:false});if(!g)return this.giveUp('no 3D');
   this.wait=g.getExtension('KHR_parallel_shader_compile');const info=g.getExtension('WEBGL_debug_renderer_info');this.chip=info?String(g.getParameter(info.UNMASKED_RENDERER_WEBGL)):'';
   g.bindBuffer(g.ARRAY_BUFFER,g.createBuffer());g.bufferData(g.ARRAY_BUFFER,new Float32Array([-1,-1,3,-1,-1,3]),g.STATIC_DRAW);g.enableVertexAttribArray(0);g.vertexAttribPointer(0,2,g.FLOAT,false,0,0)}
- giveUp(why){this.flat=why;console.warn('No 3D: '+why);
+ /** Once, for good. A painted figure costs next to nothing, so it is sharp again even where 3D had become small. */
+ giveUp(why){if(this.flat)return;this.flat=why;this.scale=1;console.warn('No 3D: '+why);
   // A canvas that was meant for 3D can't be painted on, so a new one takes its place.
   if(!this.copies){const c=this.cv.cloneNode();this.cv.replaceWith(c);this.cv=c;this.flat2d=c.getContext('2d');if(this.canBeHeld)this.hold()}}
  /** The small program for one outfit. It is made in the background and may not be ready yet. */
@@ -136,7 +137,7 @@ class Phone{
   if(this.copies){if(!ready.proven){if(!this.proves()){this.giveUp('picture');return}ready.proven=true}const c=this.flat2d;c.setTransform(1,0,0,1,0,0);c.clearRect(0,0,n,n);c.drawImage(this.off,0,0)}
   this.prepare(dt)}
  /** Older phones get a slightly softer picture instead of a slow one. `real`: seconds since the last picture. */
- keepPace(real){
+ keepPace(real){if(this.flat)return;
   // One long gap is a pause: she was away, or something was loading. Several in a row are a phone that can't keep up at all, and it has to be helped at once.
   const crawl=real>.15;if(!crawl)this.gaps=0;else if(++this.gaps<3)return;
   this.pace+=(real-this.pace)*.1;
