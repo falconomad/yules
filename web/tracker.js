@@ -63,6 +63,14 @@ const ago = at => { const n = diff(today(), midnight(at)); return n <= 0 ? 'toda
 /** What she may mark. The same words as in the database: his ideas are chosen from it. */
 const LIKES = { tea: 'Hot drinks', quiet: 'Quiet time', walk: 'Walks', space: 'Time for myself', food: 'Good food and snacks', hugs: 'Hugs', help: 'Help at home', words: 'Kind words', film: 'Films and series', gifts: 'Small surprises' };
 
+/** A new page starts at its normal size. Whatever two fingers enlarged belongs to the page before, and part of the new one would be off the screen. */
+function unzoom() {
+  const m = $('meta[name=viewport]'), usual = m.dataset.usual ??= m.content;
+  if (!(window.visualViewport?.scale > 1.01)) return;
+  m.content = usual + ',maximum-scale=1';
+  setTimeout(() => { m.content = usual; }, 300);
+}
+
 class Tracker extends Phone {
   /** Draws a page. Whoever moves by keyboard or screen reader stays where they were, or starts at the title of a new page. */
   html(x) {
@@ -72,7 +80,7 @@ class Tracker extends Phone {
     if (page === this.shownPage) { const body = $('.body', this.ui); body?.classList.remove('fade'); if (y) body.scrollTop = y; }
     const same = was.a && [...this.ui.querySelectorAll('[data-a]')].find(b => b.dataset.a === was.a && b.dataset.v === was.v && b.dataset.f === was.f);
     if (page === this.shownPage || !this.shownPage) same?.focus({ preventScroll: true });
-    else this.toTitle();
+    else { this.toTitle(); unzoom(); }
     this.shownPage = page;
     wake();
   }

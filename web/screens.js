@@ -331,6 +331,7 @@ class App extends Tracker {
     for (const x of this.ui.children) x.inert = !x.matches('.dim');
     this.ui.append(s);
     this.toTitle(s);
+    unzoom();
     return s;
   }
   ask() {

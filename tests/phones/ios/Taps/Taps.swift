@@ -57,6 +57,19 @@ final class Taps: XCTestCase {
         XCTAssertNotEqual(app.state, .notRunning, "The app has crashed")
     }
 
+    /// The first tap after opening. Without a real graphics chip the simulator needs seconds to get the 3D ready and may miss it, a second one never.
+    private func begin(_ name: String, then next: String) {
+        let from = Date.now
+        XCTAssert(app.buttons[name].waitForExistence(timeout: 60), "There is no page:\n" + app.debugDescription)
+        print("MEASURED the first page after \(Date.now.timeIntervalSince(from)) seconds")
+        app.buttons[name].tap()
+        if app.buttons[next].waitForExistence(timeout: 12) { return }
+        print("MEASURED the first tap was missed")
+        picture("missed tap")
+        app.buttons[name].tap()
+        XCTAssert(app.buttons[next].waitForExistence(timeout: 12), "There is no way on:\n" + app.debugDescription)
+    }
+
     /// Without this, tapping around on the welcome page would pass as well.
     private func inside(_ who: String) {
         for _ in 1...10 where !app.buttons["Settings"].exists { sleep(2); answerSystem() }
@@ -69,14 +82,15 @@ final class Taps: XCTestCase {
         for i in 1...6 {
             app.terminate()
             app.launch()
+            let from = Date.now
             if !app.webViews.buttons.firstMatch.waitForExistence(timeout: 30) { picture("empty \(i)"); XCTFail("There is no page after opening it \(i) times:\n" + app.debugDescription) }
+            print("MEASURED opened again, there after \(Date.now.timeIntervalSince(from)) seconds")
         }
         picture("opened again")
     }
 
     func testHer() {
-        picture("welcome")
-        tap("I track my cycle", wait: 40)
+        begin("I track my cycle", then: "I already have an account")
         tap("I already have an account")
         write("ana@example.com", into: app.textFields.firstMatch)
         write("longenough", into: app.secureTextFields.firstMatch)
@@ -88,9 +102,9 @@ final class Taps: XCTestCase {
     }
 
     func testHim() {
-        tap("I have a secret code", wait: 40)
-        write("Tom", into: app.textFields.element(boundBy: 0))
-        write("ABCDE12345", into: app.textFields.element(boundBy: 1))
+        begin("I have a secret code", then: "Let me in")
+        write("Tom", into: app.textFields["Your name"])
+        write("ABCDE12345", into: app.textFields["Secret code"])
         for _ in 1...6 where app.buttons["Let me in"].exists { app.buttons["Let me in"].tap(); sleep(3) }    // the connection is bad, and three in ten codes are wrong
         inside("him")
         tapAround(120, "him")

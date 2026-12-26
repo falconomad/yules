@@ -35,6 +35,8 @@ person() {      # name, what the phone has kept
     adb shell input keyevent HOME; sleep 2; start; sleep 3; alive "after coming back ($1)"; picture "$1-2-round-$round"
   done
   after=$(memory)
+  # Did Android end it in between, and why?
+  adb logcat -d -b events | grep -E "am_(kill|crash|proc_died|anr).*$app" | cut -c1-200 || true
   echo "$1: memory $before KB, after $((4 * 1200)) touches $after KB"
   [ "$after" -lt $((before * 2 + 100000)) ] || { echo "FAIL  the memory keeps growing"; exit 1; }
 }

@@ -25,7 +25,7 @@ for who in testHer testHim; do
     pid=$(pgrep -x Yules | head -1 || true); [ -n "$pid" ] && sample "$pid" 2 -file "$out/$who-sample.txt" > /dev/null 2>&1 && grep -m1 -A45 "Call graph" "$out/$who-sample.txt" || true
     xcrun simctl spawn "$phone" log show --last 3m --style compact --predicate 'process == "Yules" AND messageType >= 16' 2>/dev/null | cut -c1-240 | tail -40 || true
   }
-  grep -E "Test Case|error:|There is no|crashed" "$out/$who.txt" | head -40 || true
+  grep -E "Test Case|error:|There is no|crashed|MEASURED" "$out/$who.txt" | head -40 || true
   xcrun xcresulttool export attachments --path "$out/$who.xcresult" --output-path "$out/$who" > /dev/null || true
 done
 xcrun simctl spawn "$phone" log show --start "$began" --style compact --predicate 'process == "Yules" OR eventMessage CONTAINS "WebContent"' > "$out/log.txt" 2>/dev/null || true
