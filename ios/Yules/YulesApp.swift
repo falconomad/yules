@@ -17,9 +17,8 @@ struct YulesApp: App {
         WindowGroup {
             Screen()
                 .ignoresSafeArea()
-                .background(Color(red: 1, green: 0.77, blue: 0.84))
+                .background(Color("Sky"))
                 .overlay { if door.isShut { DoorView(door: door) } }
-                .preferredColorScheme(.light)
         }
         .onChange(of: phase) { _, now in
             WatchLink.update()
@@ -60,6 +59,7 @@ struct Screen: UIViewRepresentable {
         web.isInspectable = true
         #endif
         context.coordinator.web = web
+        context.coordinator.watch(web)
         web.load(URLRequest(url: PageFiles.start))
         return web
     }

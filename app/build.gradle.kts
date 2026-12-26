@@ -9,14 +9,14 @@ if (file("google-services.json").exists()) apply(plugin = "com.google.gms.google
 
 android {
     namespace = "com.yules.app"
-    compileSdk = 34
+    compileSdk = 36
 
     defaultConfig {
         applicationId = "com.yules.app"
         minSdk = 24
-        targetSdk = 34
-        versionCode = 7
-        versionName = "2.5"
+        targetSdk = 36
+        versionCode = 8
+        versionName = "3.0"
     }
     // The same page as on the iPhone.
     sourceSets["main"].assets.srcDir("../web")

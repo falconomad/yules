@@ -5,10 +5,10 @@ const esc=s=>String(s).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt()+';');
 const rgb=h=>[1,3,5].map(i=>parseInt(h.slice(i,i+2),16)/255);
 
 /* ---- The cast ---- */
-const word=t=>`<div class="word" aria-label="${t}">${[...t].map((c,i)=>c===' '?'&nbsp;':`<i style="--i:${i}" aria-hidden="true">${c}</i>`).join('')}</div>`;
+const word=t=>`<div class="word" role="img" aria-label="${t}">${[...t].map((c,i)=>c===' '?'&nbsp;':`<i style="--i:${i}" aria-hidden="true">${c}</i>`).join('')}</div>`;
 // One pink family for her, one pastel family for him. r: how round everything is. fit: outfit. m/hm: her face, his face.
 const MOODS={
- happy:{fit:0,name:'Happy',her:['#ffb5cb','#8a0f45','#d81b66'],him:['#bdeed6','#0f4a3c','#12876a'],r:27,m:{joy:1},hm:{joy:1},fx:'petal',q:'Main character week.',his:'She’s in a good place today.'},
+ happy:{fit:0,name:'Happy',her:['#ffb5cb','#8a0f45','#d81b66'],him:['#bdeed6','#0f4a3c','#0f7d61'],r:27,m:{joy:1},hm:{joy:1},fx:'petal',q:'Main character week.',his:'She’s in a good place today.'},
  energetic:{fit:1,name:'Buzzing',her:['#ff94bd','#7d0a40','#e0115f'],him:['#ffe08f','#57380a','#b36a00'],r:14,m:{},hm:{},fx:'bolt',q:'Too much spark for one body.',his:'She’s got energy for two.'},
  calm:{fit:2,name:'Mellow',her:['#f8cbdc','#743257','#a24a7c'],him:['#cdebbb','#2c4a1c','#4d7f2e'],r:27,m:{},hm:{},fx:'steam',q:'Slow is a speed too.',his:'Slow and settled today.'},
  sensitive:{fit:3,name:'Tender',her:['#eac3f0','#66286b','#94409b'],him:['#bfd9ff','#1c3a6b','#2f63b5'],r:27,m:{sad:1},hm:{sad:.35},fx:'heart',q:'The world has its volume up.',his:'Everything lands a bit harder today.'},
@@ -17,8 +17,14 @@ const MOODS={
  flirty:{fit:6,name:'Flirty',her:['#ff6d9e','#7d0033','#d1004f'],him:['#ffb5cb','#6d0a35','#c2185b'],r:27,m:{joy:.0},hm:{joy:1},fx:'heart',q:'Somebody warn him.',his:'She said so herself.'}};
 const PICK=Object.keys(MOODS).slice(0,6);
 // Her own choice of colours. 'mood' follows Pip. [top, ink, accent]
-const THEMES={rose:['#ffbccf','#7d0a40','#c2185b'],lilac:['#dccbf7','#432269','#7a45b8'],peach:['#ffcfb8','#6b2a10','#c4501f'],mint:['#bfe9d8','#0f4a3c','#12876a'],butter:['#ffe6a3','#5a3d05','#a86a00']};
-const HELLO={fit:-1,her:['#ffc4d5','#8a0f45','#b0004a'],him:['#c0efdf','#0f4a3c','#12876a'],r:27,m:{},hm:{},fx:'petal'};
+const THEMES={rose:['#ffbccf','#7d0a40','#c2185b'],lilac:['#dccbf7','#432269','#7a45b8'],peach:['#ffcfb8','#6b2a10','#c4501f'],mint:['#bfe9d8','#0f4a3c','#0f7d61'],butter:['#ffe6a3','#5a3d05','#a86a00']};
+const HELLO={fit:-1,her:['#ffc4d5','#8a0f45','#b0004a'],him:['#c0efdf','#0f4a3c','#0f7d61'],r:27,m:{},hm:{},fx:'petal'};
+/** When nobody knows: a questioning look, a hand at the chin. */
+const UNSURE={...HELLO,m:{sad:.18,wow:.22},pose:t=>({a:[.4,.3,2.02+.05*sin(t*1.4),.95],roll:.10+.03*sin(t*.7),look:.06*sin(t*.9)})};
+/** The evening version of a colour set [sky, letters, buttons]: a dark sky in the same shade, bright letters and buttons. Last: what is written on a button. */
+const DUSK=matchMedia('(prefers-color-scheme: dark)'),EVENING={matches:DUSK.matches},blend=(a,b,k)=>{a=rgb(a);b=rgb(b);return'#'+a.map((v,i)=>Math.round((v+(b[i]-v)*k)*255).toString(16).padStart(2,'0')).join('')};
+const shades=([top,ink,acc])=>EVENING.matches?{top:blend(ink,'#170d15',.4),bottom:'#160d14',ink:blend(top,'#ffffff',.5),acc:blend(top,'#ffffff',.12),on:blend(ink,'#000000',.5),card:blend(ink,'#21151e',.78)}:{top,bottom:'#fffafc',ink,acc,on:'#ffffff',card:'#ffffff'};
+
 /* ---- How they move. Angles: 0 hangs down, 3 points up. ---- */
 const sin=Math.sin,ab=Math.abs,ease=u=>u*u*(3-2*u);
 const POSE=[
@@ -47,7 +53,7 @@ const DAY=864e5,midnight=d=>{d=new Date(d);d.setHours(12,0,0,0);return d},today=
 /* ---- One phone ---- */
 const FS=$('#fs').textContent.trim(),VS='#version 300 es\nin vec2 p;void main(){gl_Position=vec4(p,0,1);}';
 class Phone{
- constructor(who){this.who=who;this.view='welcome';this.tab='cycle';this.look=HELLO;this.kick=0;this.kv=0;this.yaw=0;this.pit=0;this.yv=0;this.pv=0;this.mm={joy:0,anger:0,sad:0,sleep:0,wow:0};this.col={top:rgb((who?HELLO.him:HELLO.her)[0]),bot:rgb('#fffafc')};this.scale=1;this.slow=0;
+ constructor(who){this.who=who;this.view='welcome';this.tab='cycle';this.look=HELLO;this.kick=0;this.kv=0;this.yaw=0;this.pit=0;this.yv=0;this.pv=0;this.mm={joy:0,anger:0,sad:0,sleep:0,wow:0};{const c=shades(who?HELLO.him:HELLO.her);this.col={top:rgb(c.top),bot:rgb(c.bottom)}};this.scale=1;this.slow=0;
   const el=this.el=document.createElement('section');el.className='phone';el.setAttribute('aria-label',who?'Yules':'Yules');el.innerHTML='<div class="sky"></div><canvas class="me" aria-hidden="true"></canvas><div class="ui"></div><canvas class="fx" aria-hidden="true"></canvas><div class="banner" role="status"></div>';
   $('#desk').append(el);this.sky=$('.sky',el);this.cv=$('canvas.me',el);this.fc=$('canvas.fx',el);this.fg=this.fc.getContext('2d');this.bits=[];this.fitN=-1;this.fit=1;this.trick=0;this.ambient=0;this.now={a:[.5,.1,.5,.1],hop:0,roll:0,sq:0,look:0,f:[0,0],lift:0,wink:0};this.ui=$('.ui',el);this.banner=$('.banner',el);this.losses=0;this.crawls=0;this.gl();this.touch();if(!this.copies)this.cv.addEventListener('webglcontextlost',e=>{e.preventDefault();this.lost=1});if(!this.copies)this.cv.addEventListener('webglcontextrestored',()=>{this.gl();this.lost=0});
   this.ui.addEventListener('click',e=>{const b=e.target.closest('[data-a]');if(b&&!b.disabled)this.act(b.dataset.a,b.dataset.v,b)})}
@@ -81,7 +87,7 @@ class Phone{
   c.addEventListener('pointermove',e=>{if(!d)return;const dx=e.clientX-d.x,dy=e.clientY-d.y;d.m+=Math.abs(dx)+Math.abs(dy);d.x=e.clientX;d.y=e.clientY;this.yaw=Math.max(-.9,Math.min(.9,this.yaw-dx*.007));this.pit=Math.max(-.5,Math.min(.5,this.pit-dy*.005));this.held=1});
   const up=()=>{if(d&&d.m<8)this.perform();d=null;this.held=0};c.addEventListener('pointerup',up);c.addEventListener('pointercancel',up)}
  wear(look){const f=look.fit;if(look!==this.look){this.next=f!==this.fitN?f:undefined;this.patience=0;if(!this.flat)this.program(this.who,f);this.kv+=3;this.look=look;}
-  const[top,ink,acc]=this.colours=this.who?look.him:THEMES[S.theme]||look.her,s=this.el.style;this.top=top;s.setProperty('--ink',ink);s.setProperty('--acc',acc);s.setProperty('--on','#fff');for(const[k,p]of[['glass',.11],['soft',.18],['mid',.45]])s.setProperty('--'+k,`rgb(${rgb(acc).map(v=>Math.round(255*(1-p+p*v)))})`);s.setProperty('--shade',`rgba(${rgb(ink).map(v=>Math.round(v*255))},.1)`);s.setProperty('--r',look.r+'px');
+  const{top,bottom,ink,acc,on,card}=this.shades=shades(this.who?look.him:THEMES[S.theme]||look.her),s=this.el.style;this.top=top;this.bottom=bottom;s.setProperty('--card',card);s.setProperty('--ink',ink);s.setProperty('--acc',acc);s.setProperty('--on',on);for(const[k,p]of[['glass',.11],['soft',.18],['mid',.45]])s.setProperty('--'+k,blend(card,acc,p));s.setProperty('--shade',EVENING.matches?'#0000004d':`rgba(${rgb(ink).map(v=>Math.round(v*255))},.1)`);s.setProperty('--r',look.r+'px');
   this.el.classList.remove(...[...this.el.classList].filter(c=>c.startsWith('m-')));this.el.classList.add('m-'+(Object.keys(MOODS).find(k=>MOODS[k]===look)||'hello'))}
  perform(){if(this.trick)return;this.trick=1;buzz(this.look.r<20?'rigid':'soft');const i=this.fitN+1,b=this.cv,x=b.offsetLeft,y=b.offsetTop+b.offsetHeight*.45;
   if(!this.who&&i===5)setTimeout(()=>this.quake(),560);
@@ -98,7 +104,7 @@ class Phone{
   else if(k==='puff')for(const d of[-1,1])this.bit({k,x:bx+d*bs*.13,y:by+bs*.24,vx:d*46,vy:-34,g:0,life:.8,s:7});
   else this.bit({k,x:bx+bs*.18,y:by+bs*.25,vx:16,vy:-26,g:0,life:2.8,s:15})}
  paint(dt){const c=this.fc,g=this.fg,w=this.el.clientWidth,h=this.el.clientHeight,q=Math.min(2,devicePixelRatio);if(c.width!==Math.round(w*q)||c.height!==Math.round(h*q)){c.width=Math.round(w*q);c.height=Math.round(h*q)}
-  if(!this.bits.length&&!this.dirty)return;g.setTransform(q,0,0,q,0,0);g.clearRect(0,0,w,h);this.dirty=this.bits.length;const acc=this.colours[2];
+  if(!this.bits.length&&!this.dirty)return;g.setTransform(q,0,0,q,0,0);g.clearRect(0,0,w,h);this.dirty=this.bits.length;const acc=this.shades.acc;
   this.bits=this.bits.filter(b=>{b.age+=dt;if(b.age>b.life||b.y>h+20)return false;b.vy+=b.g*dt;b.x+=(b.vx+(b.sway?sin(b.age*2+b.r)*18:0))*dt;b.y+=b.vy*dt;b.r+=b.vr*dt*(b.k==='z'||b.k==='heart'||b.k==='bolt'?.12:1);const u=b.age/b.life,z=b.s*(b.k==='steam'||b.k==='puff'?.6+u*1.6:Math.min(1,u*8));
    g.save();g.translate(b.x,b.y);g.rotate(b.k==='heart'||b.k==='z'?sin(b.r)*.35:b.r);g.globalAlpha=(1-u*u)*(b.k==='steam'||b.k==='puff'?.75:.95);g.fillStyle=b.c||(b.k==='petal'?['#ff8fb3','#fff','#ffb38a','#d99bf0'][Math.floor(b.s*7)%4]:b.k==='steam'||b.k==='puff'?'#fff':acc);g.beginPath();
    if(b.k==='petal')g.ellipse(0,0,z,z*.55,0,0,7);else if(b.k==='steam'||b.k==='puff')g.arc(0,0,z,0,7);else if(b.k==='heart'){g.moveTo(0,z*.9);g.bezierCurveTo(-z*1.5,-z*.1,-z*.7,-z*1.1,0,-z*.4);g.bezierCurveTo(z*.7,-z*1.1,z*1.5,-z*.1,0,z*.9)}else if(b.k==='bolt'){for(const[x,y]of[[.2,-1],[-.6,.15],[-.05,.15],[-.2,1],[.6,-.2],[.05,-.2]])g.lineTo(x*z,y*z)}else if(b.k==='bar')g.rect(-z*.6,-z*.3,z*1.2,z*.6);else{g.font=`800 ${z*1.5}px Nunito,sans-serif`;g.fillText('z',0,0)}
@@ -109,11 +115,11 @@ class Phone{
   // Changing clothes: the old outfit shrinks away, the new one pops on.
   if(this.next!==undefined){const ready=this.flat||this.copies||this.program(this.who,this.next)||(this.patience+=dt)>1.5;if(ready||this.fit>.06)this.fit=Math.max(.05,this.fit-dt*7);if(ready&&(this.fit<=.05||this.fitN<0||calm)){this.fitN=this.next;this.next=undefined;this.fit=calm?1:.05;this.fv=9;this.trick=0;this.burst(this.cv.offsetLeft,this.cv.offsetTop+this.cv.offsetHeight*.45,10,this.cv.offsetWidth*.2)}}else{this.fv=(this.fv||0)+(-220*(this.fit-1)-15*(this.fv||0))*dt;this.fit=Math.max(.05,this.fit+this.fv*dt)}
   if(!this.held){this.yv+=(-60*this.yaw-7*this.yv)*dt;this.yaw+=this.yv*dt;this.pv+=(-60*this.pit-7*this.pv)*dt;this.pit+=this.pv*dt}
-  const o={hop:0,roll:0,sq:0,look:0,lift:0,wink:0,spin:0,pit:0,f:[0,0],...POSE[this.who][this.fitN+1](calm?0:t)};
+  const o={hop:0,roll:0,sq:0,look:0,lift:0,wink:0,spin:0,pit:0,f:[0,0],...(lk.pose&&this.fitN<0?lk.pose:POSE[this.who][this.fitN+1])(calm?0:t)};
   if(this.trick){this.trick-=dt/(this.fitN===6?1.7:1.05);if(this.trick<=0||calm)this.trick=0;else TRICK[this.who][this.fitN+1](1-this.trick,o)}
   const w=this.now,kk=1-Math.exp(-dt*16);w.a=w.a.map((v,i)=>v+(o.a[i]-v)*kk);for(const n of['hop','sq','look','lift','wink'])w[n]+=(o[n]-w[n])*kk;w.f=w.f.map((v,i)=>v+(o.f[i]-v)*kk);w.roll=this.trick?o.roll:w.roll+(((o.roll-w.roll+9.4248)%6.2832+6.2832)%6.2832-3.1416)*kk;
   const face=this.who?lk.hm:lk.m;for(const m in this.mm){const goal=Math.max(0,Math.min(1.1,(face[m]||0)*(o.m&&m!=='sleep'?Math.max(0,1-(o.m.joy||0)-(o.m.wow||0)):1)+(o.m?.[m]||0)));this.mm[m]+=(goal-this.mm[m])*(o.m?kk:k)}
-  const mix=(a,h)=>rgb(h).forEach((v,i)=>a[i]+=(v-a[i])*k);mix(this.col.top,this.top);this.drift(dt);this.paint(dt);
+  const mix=(a,h)=>rgb(h).forEach((v,i)=>a[i]+=(v-a[i])*k);mix(this.col.top,this.top);mix(this.col.bot,this.bottom);this.drift(dt);this.paint(dt);
   const css=a=>`rgb(${a.map(v=>Math.round(v*255))})`,bg=`linear-gradient(${css(this.col.top)},${css(this.col.bot)} 66%)`;if(bg!==this.bg)this.sky.style.background=this.bg=bg;
   const n=Math.round(this.cv.offsetWidth*Math.min(2,devicePixelRatio)*this.scale);if(n<2)return;if(this.cv.width!==n)this.cv.width=this.cv.height=n;if(this.off&&this.off.width!==n)this.off.width=this.off.height=n;
   // Older phones get a slightly softer picture instead of a slow one.
@@ -134,14 +140,14 @@ class Phone{
  pick(n){const L=S.her.L;n=Math.max(1,Math.min(L,n));if(n===this.day)return;this.day=n;buzz('tick');this.cyc()}
  /** Only a line to slide along. It says nothing about any day. */
  arc(d){return .2+.55*Math.sin(Math.PI*(d-1)/(S.her.L-1))}
- cyc(){const{L,P}=S.her,n=this.day,real=dayNow(),now=Math.min(L,real),is=n===now,u=this.ui,date=plus(today(),n-now),e=S.days[iso(date)],l=e?.mood?e:null,g=l||(is&&real>L)?null:guess(date),md=l?(l.sym.includes('flirty')?'flirty':l.mood):null,m=MOODS[md],[,ink,acc]=THEMES[S.theme]||(m||HELLO).her,late=diff(today(),due()),left=-late;
+ cyc(){const{L,P}=S.her,n=this.day,real=dayNow(),now=Math.min(L,real),is=n===now,u=this.ui,date=plus(today(),n-now),e=S.days[iso(date)],l=e?.mood?e:null,g=l||(is&&real>L)?null:guess(date),md=l?(l.sym.includes('flirty')?'flirty':l.mood):null,m=MOODS[md],{acc}=shades(THEMES[S.theme]||(m||HELLO).her),late=diff(today(),due()),left=-late;
   // Pip only dresses for what she said herself. An estimate is always a question, with its reason.
-  this.wear(m||HELLO,1);
+  this.wear(m||(g?HELLO:UNSURE));
   const b=$('.now',u);b.textContent=is?m||g?`Today  ·  Day ${real}`:'Today':`${fmt(date)}  ·  Day ${n}  ·  Back`;b.setAttribute('aria-label',is?`Today, day ${real}`:'Back to today');b.classList.toggle('off',!is);
   const wd=m?m.name:g?MOODS[g.mood].name+'?':'Day '+(is?real:n);if(this.wd!==wd||!$('.word i',u)){this.wd=wd;$('.word',u).outerHTML=word(wd)}$('.quip',u).textContent=l?(is?'You said so.':'You said so that day.'):g?because(g):is?'How are you today?':'';
   $('.facts',u).textContent=!is?(l?'':g?'An estimate from your own entries':KIND[kindOf(date).kind]):late>leeway()?`${late} days late  ·  Expected ${around()}`:late>=-leeway()?`Period may start any day  ·  ${around()}`:`About ${left} days to go  ·  Period around ${around()}`;
   const usual=common(kindOf(date));$('.common',u).textContent=usual.length?'Common around now: '+usual.map(x=>SYM[x][0].toLowerCase()).join(', '):'';
   const w=$('.wrong',u);w.textContent=!is?'Open this day':l?'Change how I feel':'Say how I feel';
   const c=$('.curve',u),W=c.clientWidth||340,H=c.clientHeight||88,X=d=>8+(d-1)/(L-1)*(W-16),Z={energetic:d=>sin(d*7)*3.5,irritated:d=>((d*2.2)%1-.5)*9,calm:d=>sin(d*1.1)*2,flirty:d=>sin(d*2.4)*3}[md]||(()=>0),Y=d=>H-14-this.arc(d)*(H-30)+Z(d);let p='';for(let d=1;d<=L;d+=.25)p+=(p?'L':'M')+X(d).toFixed(1)+' '+Y(d).toFixed(1);
-  c.setAttribute('aria-valuenow',n);c.setAttribute('aria-valuetext',`Day ${n}, ${m?m.name:g?'maybe '+MOODS[g.mood].name:'nothing written down'}`);c.innerHTML=`<path d="${p}" fill="none" stroke="${acc}" stroke-opacity=".28" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/><path d="M${X(1)} ${H-3}H${X(P)}" stroke="${acc}" stroke-width="5" stroke-linecap="round"/><circle cx="${X(now)}" cy="${Y(now)}" r="5" fill="${acc}"/><g transform="translate(${X(n)} ${Y(n)})"><circle r="15" fill="#fff"/><path d="M0 8.500C-14-1-7-10.500 0-4.500C7-10.500 14-1 0 8.500" fill="${acc}"/></g>`}
+  c.setAttribute('aria-valuenow',n);c.setAttribute('aria-valuetext',`Day ${n}, ${m?m.name:g?'maybe '+MOODS[g.mood].name:'nothing written down'}`);c.innerHTML=`<path d="${p}" fill="none" stroke="${acc}" stroke-opacity=".28" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/><path d="M${X(1)} ${H-3}H${X(P)}" stroke="${acc}" stroke-width="5" stroke-linecap="round"/><circle cx="${X(now)}" cy="${Y(now)}" r="5" fill="${acc}"/><g transform="translate(${X(n)} ${Y(n)})"><circle r="15" fill="var(--card)"/><path d="M0 8.500C-14-1-7-10.500 0-4.500C7-10.500 14-1 0 8.500" fill="${acc}"/></g>`}
 }

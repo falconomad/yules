@@ -22,11 +22,17 @@ A cycle app for couples. She enters one date and Pip acts out the mood of every 
 1. In Android Studio choose Open and pick this folder.
 2. Wait until it has finished syncing, choose the phone and press Run.
 
+## Looks
+- Both apps follow the phone: light or dark, letters up to twice the usual size, reduced motion, and two fingers to zoom. Every mood has an evening version of its colours, worked out in `web/engine.js`.
+- After a minute without a touch nothing is drawn any more, and at once when the app is covered.
+- Android needs a recent Android Studio, because the app is now built for Android 16.
+
 ## Run the checks
 - `tests/db/run.sh` builds the database from the migrations in a throwaway Postgres (15 or newer) and tests it, also with 1,000 rounds of bad connection on two phones. It needs Node, and never touches the live project.
 - `node --test tests/web/*.test.mjs` tests the page.
 - `tests/ios/run.sh` tests the waiting list of the iPhone app. It needs Swift, but no iPhone.
-- `gradle :app:testDebugUnitTest :app:assembleDebug` with Gradle 8.7 tests the waiting list, the notification and the widget of the Android app, and builds it. The project has no `gradlew`.
+- `gradle :app:testDebugUnitTest :app:assembleDebug` with Gradle 8.13 tests the waiting list, the notification and the widget of the Android app, and builds it. The project has no `gradlew`.
+- `cd tests/screens && npm ci && npm test` opens every page in Chrome, by day and in the evening, with normal, large and twice as large letters. It fails on weak contrast, anything cut off or too small to tap, and mistakes for screen readers. With `YULES_PICTURES=folder` it saves a picture of each.
 - GitHub also builds the iPhone app, but only when a pull request changes something that app uses, because Macs there are slow to get.
 
 ## How it fits together
@@ -127,4 +133,4 @@ Git ignores both files. The second one is a real key: never put it in this folde
 
 ## Not built yet
 - Other languages, and pill packs with a pause week.
-- Before publishing in Google Play: raise `compileSdk` and `targetSdk` to what Play asks for then, and check the page under the status bar.
+- Subscriptions. First find out what couples would pay: see `STORES.md`.

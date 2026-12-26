@@ -2,4 +2,8 @@
 <resources>
     <color name="pink">#FFC4D5</color>
     <color name="mint">#C0EFDF</color>
+    <!-- The page before it has loaded, and the privacy lock. Each has an evening version. -->
+    <color name="sky">#FFC4D5</color>
+    <color name="paper">#F6E2EE</color>
+    <color name="letters">#592450</color>
 </resources>

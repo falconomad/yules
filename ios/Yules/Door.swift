@@ -45,6 +45,7 @@ final class Door: ObservableObject {
 
 struct DoorView: View {
     @ObservedObject var door: Door
+    @Environment(\.colorScheme) private var scheme
 
     var body: some View {
         VStack(spacing: 20) {
@@ -58,9 +59,9 @@ struct DoorView: View {
                 .foregroundStyle(.white)
         }
         .fontDesign(.rounded)
-        .foregroundStyle(Color(red: 0.35, green: 0.14, blue: 0.31))
+        .foregroundStyle(scheme == .dark ? .white : Color(red: 0.35, green: 0.14, blue: 0.31))
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(LinearGradient(colors: [Color(red: 0.84, green: 0.7, blue: 0.82), .white], startPoint: .top, endPoint: .bottom))
+        .background(LinearGradient(colors: scheme == .dark ? [Color(red: 0.27, green: 0.12, blue: 0.25), Color(red: 0.09, green: 0.05, blue: 0.08)] : [Color(red: 0.84, green: 0.7, blue: 0.82), .white], startPoint: .top, endPoint: .bottom))
         .ignoresSafeArea()
     }
 }

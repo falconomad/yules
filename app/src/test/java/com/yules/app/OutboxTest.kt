@@ -193,4 +193,12 @@ class OutboxTest {
         fun entry(id: String) = JSONObject("""{"id":"$id","do":"log","at":1,"day":"2026-12-25","who":"u1","set":{"note":"“my words” 👋","weight":61.5,"mood":null}}""")
         fun <T> JSONArray.map(how: (JSONObject) -> T) = (0 until length()).map { how(getJSONObject(it)) }
     }
+
+    @Test
+    fun `a crash report never contains what somebody wrote`() {
+        val report = Bare.of(IllegalStateException("note: secret words", org.json.JSONException("Value cramps at mood")))
+        val text = java.io.StringWriter().also { report.printStackTrace(java.io.PrintWriter(it)) }.toString()
+        assertTrue(text, "IllegalStateException" in text && "JSONException" in text && "OutboxTest" in text)
+        assertTrue(text, "secret" !in text && "cramps" !in text)
+    }
 }
