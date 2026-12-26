@@ -22,8 +22,8 @@ struct Plan: Codable, Equatable {
         var minute: Int
         var text: String
     }
-    /// She can answer with one tap. `to`: who sees it.
-    struct Ask: Codable, Equatable { var to: String? }
+    /// She can answer with one tap. `to`: who sees it. `period`: a new one could have started.
+    struct Ask: Codable, Equatable { var to: String?; var period: Bool? }
     /// "her" or "him"
     var role: String
     /// Her name, on both phones.

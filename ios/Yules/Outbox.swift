@@ -61,6 +61,38 @@ actor Outbox {
         return save("outbox", box.filter { $0["id"] as? String != held["id"] as? String }) ? held : nil
     }
 
+    // MARK: Her Watch
+
+    /// Takes over what she tapped on her Watch. `account` marks who is signed in here: anything of somebody else is left out.
+    /// `got`: what was taken over before. Nil: the phone couldn't save it, so the Watch keeps it.
+    func take(_ wrist: Wrist, account: String, got: [String], tell: Bool) -> [String]? {
+        guard let who = session?["id"] as? String else { return got }
+        var next = box, all = got
+        for wish in wrist.list where wish.account == account && !all.contains(wish.state) {
+            let wasHere = all.contains(wish.id + "+")
+            if let undoneAt = wish.undoneAt {
+                if let i = next.firstIndex(where: { $0["id"] as? String == wish.id }), isHeld(next[i]) {
+                    next.remove(at: i)
+                } else if wasHere {
+                    // It may have arrived already, so it is put right afterwards.
+                    var back: Json = ["id": wish.undoID, "who": who, "at": undoneAt]
+                    if wish.mood == nil { back["do"] = "unperiod"; back["start"] = wish.day } else { back["do"] = "log"; back["day"] = wish.day; back["set"] = ["mood": wish.was as Any? ?? NSNull()] }
+                    next.append(back)
+                }
+            } else if !all.contains(wish.id + "-") {
+                var change: Json = ["id": wish.id, "who": who, "at": wish.at, "hold": wish.hold]
+                if let mood = wish.mood {
+                    change["do"] = "log"; change["day"] = wish.day; change["set"] = ["mood": mood]
+                    change["tell"] = tell && wish.day == today()
+                } else { change["do"] = "period"; change["start"] = wish.day }
+                next.append(change)
+            }
+            all.append(wish.state)
+        }
+        guard all != got else { return got }
+        return save("outbox", next) ? Array(all.suffix(300)) : nil
+    }
+
     /// Sends what is waiting. Something only leaves the list after the server has said "ok" to it.
     func sync() async -> Json {
         if let sending { return await sending.value }

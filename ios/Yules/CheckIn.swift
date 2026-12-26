@@ -26,6 +26,18 @@ enum CheckIn {
         await wear(held["was"] as? String, until: nil)
     }
 
+    /// Her Watch has handed something over. The widget follows, and it is sent once she can no longer take it back.
+    static func fromWatch(_ wrist: Wrist) async {
+        guard let plan = Store.plan else { return }
+        let today = Plan.key(.now), now = Int(Date.now.timeIntervalSince1970 * 1000)
+        var card = Card()
+        card.day = today
+        card.mood = plan.today?.mood
+        let mood = wrist.added(to: card, now: now).mood
+        if mood != plan.today?.mood { await wear(mood, until: nil) }
+        await finish(at: wrist.list.map(\.hold).filter { $0 - now <= Wrist.grace }.max() ?? now)
+    }
+
     /// Pip changes in the widget, and today's question goes away or comes back.
     private static func wear(_ mood: String?, until: Int?) async {
         guard var plan = Store.plan else { return }
