@@ -13,13 +13,22 @@ adb shell pm grant $app android.permission.POST_NOTIFICATIONS 2>/dev/null || tru
 # A small screen: here the 3D is drawn by the processor, and a large one would keep all of it busy.
 adb shell wm size 480x1040; adb shell wm density 200
 adb logcat -G 16M; adb logcat -c
-alive() { adb shell pidof $app > /dev/null || { echo "FAIL  the app is gone $1"; adb logcat -d -b crash | tail -60; exit 1; }; }
+# Who ended the app? Android remembers the reason. Without a crash it was ended from outside, for example because the page's engine was being updated.
+why() {
+  adb logcat -d -b crash | tail -60
+  adb shell dumpsys activity exit-info $app 2>/dev/null | grep -E 'timestamp|reason|description|importance|pss' | head -24 || true
+  adb logcat -d -b events | grep -E "am_(kill|proc_died|proc_start|crash|anr|low_memory|wtf).*($app|webview)|am_low_memory" | cut -c1-220 | tail -20 || true
+  adb logcat -d | grep -E "Killing .*($app|webview)|Force stopping|lowmemorykiller|PackageManager.*(webview|yules)|WebViewUpdate|installPackage" | cut -c1-240 | tail -30 || true
+}
+alive() { adb shell pidof $app > /dev/null || { echo "FAIL  the app is gone $1"; why; exit 1; }; }
 picture() { adb exec-out screencap -p > "$out/$1.png"; }
 memory() { adb shell dumpsys meminfo $app | awk '/TOTAL PSS:|TOTAL:/ {for (i = 1; i <= NF; i++) if ($i ~ /^[0-9]+$/) {print $i; exit}} /^ *TOTAL +[0-9]/ {print $2; exit}' | head -1; }
-start() { adb shell am start -W -n $app/.Page | grep -E 'TotalTime|Error' || true; }
+# Tools like uiautomator can crash as well. Only what Android writes about Yules counts.
+start() { timeout 90 adb shell am start -W -n $app/.Page | grep -E 'TotalTime|Error' || true; }
 person() {      # name, what the phone has kept
   adb shell am force-stop $app
   adb shell pm clear $app > /dev/null
+  sleep 3      # Android takes the old window away a moment later, and with it an app that was started too soon
   adb shell pm grant $app android.permission.POST_NOTIFICATIONS 2>/dev/null || true
   printf '%s' "<?xml version='1.0' encoding='utf-8' standalone='yes' ?><map>$2</map>" | adb shell "run-as $app sh -c 'mkdir -p shared_prefs && cat > shared_prefs/yules.xml'"
   start; sleep 15; alive "after opening ($1)"; picture "$1-1-open"
@@ -29,6 +38,7 @@ person() {      # name, what the phone has kept
       || { echo "FAIL  $1, round $round"; grep -E -A25 'CRASH|NOT RESPONDING' "$out/$1-monkey-$round.txt" | head -40; adb shell dumpsys dropbox --print data_app_anr 2>/dev/null | grep -m1 -A45 '^"main"' || true; picture "$1-failed"; exit 1; }
     # Google's own apps sometimes don't respond on such a slow phone. Only Yules counts.
     if grep -qE "(CRASH|NOT RESPONDING): $app" "$out/$1-monkey-$round.txt"; then
+      adb logcat -d | grep -oE 'No 3D: [a-z0-9 ]+' | sort | uniq -c || true
       grep -m1 -A40 -E "(CRASH|NOT RESPONDING): $app" "$out/$1-monkey-$round.txt" || true
       adb shell dumpsys dropbox --print data_app_anr 2>/dev/null | grep -m1 -A45 '^"main"' || true; echo "FAIL  $1, round $round"; exit 1
     fi
@@ -45,13 +55,14 @@ start; sleep 15; alive "after the first opening"
 adb shell uiautomator dump /sdcard/page.xml > /dev/null 2>&1 || true
 if adb shell cat /sdcard/page.xml 2>/dev/null | grep -q "Please update"; then
   adb shell input keyevent HOME; sleep 2; start; sleep 5; alive "after coming back"; picture old-engine
-  if adb logcat -d | grep -E 'FATAL EXCEPTION|ANR in com.yules'; then exit 1; fi
+  if adb logcat -d | grep -E 'Process: com\.yules|ANR in com.yules'; then exit 1; fi
   echo "ok    Android $(adb shell getprop ro.build.version.release), with an old engine"; exit 0
 fi
 person her '<string name="session">{"access":"a","refresh":"r","until":9000000000000,"id":"u1"}</string>'
 person him "<string name=\"token\">\"$(printf 'a%.0s' $(seq 64))\"</string>"
 adb logcat -d > "$out/log.txt"
-if grep -E 'Renderer process .*(crash|gone)|Render process.*crash|FATAL EXCEPTION|ANR in com.yules' "$out/log.txt"; then
+grep -oE 'No 3D: [a-z0-9 ]+' "$out/log.txt" | sort | uniq -c || true      # which pages went on with painted figures, and why
+if grep -E 'Renderer process .*(crash|gone)|Render process.*crash|Process: com\.yules|ANR in com.yules' "$out/log.txt"; then
   adb shell dumpsys package com.google.android.webview | grep -m1 versionName || true
   grep -E -B12 -A6 'Renderer process .*crash' "$out/log.txt" | cut -c1-220 | head -120
   # Which kind of end it was is in the first lines, and all of it in the engine's own report.

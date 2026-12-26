@@ -55,7 +55,7 @@ const FS=$('#fs').textContent.trim(),VS='#version 300 es\nin vec2 p;void main(){
 class Phone{
  constructor(who){this.who=who;this.view='welcome';this.tab='cycle';this.look=HELLO;this.kick=0;this.kv=0;this.yaw=0;this.pit=0;this.yv=0;this.pv=0;this.mm={joy:0,anger:0,sad:0,sleep:0,wow:0};{const c=shades(who?HELLO.him:HELLO.her);this.col={top:rgb(c.top),bot:rgb(c.bottom)}};this.scale=1;this.slow=0;
   const el=this.el=document.createElement('section');el.className='phone';el.setAttribute('aria-label','Yules');el.innerHTML='<div class="sky"></div><canvas class="me" aria-hidden="true"></canvas><div class="ui"></div><canvas class="fx" aria-hidden="true"></canvas><div class="banner" role="status"></div>';
-  $('#desk').append(el);this.sky=$('.sky',el);this.cv=$('canvas.me',el);this.fc=$('canvas.fx',el);this.fg=this.fc.getContext('2d');this.bits=[];this.fitN=-1;this.fit=1;this.trick=0;this.ambient=0;this.now={a:[.5,.1,.5,.1],hop:0,roll:0,sq:0,look:0,f:[0,0],lift:0,wink:0};this.ui=$('.ui',el);this.banner=$('.banner',el);this.losses=0;this.crawls=0;this.best=1;this.limit=.026;this.pace=.016;this.fast=0;this.gl();this.touch();if(!this.copies)this.cv.addEventListener('webglcontextlost',e=>{e.preventDefault();this.lost=1});if(!this.copies)this.cv.addEventListener('webglcontextrestored',()=>{this.lost=0;if(!this.flat)this.gl()});
+  $('#desk').append(el);this.sky=$('.sky',el);this.cv=$('canvas.me',el);this.fc=$('canvas.fx',el);this.fg=this.fc.getContext('2d');this.bits=[];this.fitN=-1;this.fit=1;this.trick=0;this.ambient=0;this.now={a:[.5,.1,.5,.1],hop:0,roll:0,sq:0,look:0,f:[0,0],lift:0,wink:0};this.ui=$('.ui',el);this.banner=$('.banner',el);this.losses=0;this.crawls=0;this.gaps=0;this.best=1;this.limit=.026;this.pace=.016;this.fast=0;this.gl();this.touch();if(!this.copies)this.cv.addEventListener('webglcontextlost',e=>{e.preventDefault();this.lost=1});if(!this.copies)this.cv.addEventListener('webglcontextrestored',()=>{this.lost=0;if(!this.flat)this.gl()});
   this.ui.addEventListener('click',e=>{const b=e.target.closest('[data-a]');if(b&&!b.disabled)this.act(b.dataset.a,b.dataset.v,b)})}
  /* Two ways to the screen. The iPhone shows the 3D picture itself. On Android it is drawn out of sight and then copied, because some
     phones show a 3D picture as an empty white box. If 3D does not work at all, painted figures take its place: never an empty space. */
@@ -136,11 +136,14 @@ class Phone{
   if(this.copies){if(!ready.proven){if(!this.proves()){this.giveUp('picture');return}ready.proven=true}const c=this.flat2d;c.setTransform(1,0,0,1,0,0);c.clearRect(0,0,n,n);c.drawImage(this.off,0,0)}
   this.prepare(dt)}
  /** Older phones get a slightly softer picture instead of a slow one. `real`: seconds since the last picture. */
- keepPace(real){if(real>.15)return;this.pace+=(real-this.pace)*.1;
+ keepPace(real){
+  // One long gap is a pause: she was away, or something was loading. Several in a row are a phone that can't keep up at all, and it has to be helped at once.
+  const crawl=real>.15;if(!crawl)this.gaps=0;else if(++this.gaps<3)return;
+  this.pace+=(real-this.pace)*.1;
   if(real<=this.limit){this.slow=Math.max(0,this.slow-1);
    // It was only busy for a moment, for example while starting: sharp again.
    if(++this.fast>900&&this.scale<this.best){this.scale=Math.min(this.best,this.scale/.85);this.fast=0;this.tries=1}return}
-  this.fast=0;if(++this.slow<=25)return;this.slow=0;if(this.scale===1)this.before=this.pace;
+  this.fast=0;if((this.slow+=crawl?9:1)<=25)return;this.slow=0;if(this.scale===1)this.before=this.pace;
   if(this.scale>.45){this.scale*=.85;if(this.tries)this.best=this.scale;return}
   // Smaller, and not a bit faster: the phone itself only allows 30 pictures a second, to save power. Then a soft picture helps nobody.
   if(this.pace<.04&&this.pace>this.before*.85){this.scale=this.best=1;this.limit=.045;this.tries=0;return}
