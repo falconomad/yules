@@ -13,7 +13,14 @@ adb shell pm grant $app android.permission.POST_NOTIFICATIONS 2>/dev/null || tru
 # A small screen: here the 3D is drawn by the processor, and a large one would keep all of it busy.
 adb shell wm size 480x1040; adb shell wm density 200
 adb logcat -G 16M; adb logcat -c
-alive() { adb shell pidof $app > /dev/null || { echo "FAIL  the app is gone $1"; adb logcat -d -b crash | tail -60; exit 1; }; }
+# Who ended the app? Android remembers the reason. Without a crash it was ended from outside, for example because the page's engine was being updated.
+why() {
+  adb logcat -d -b crash | tail -60
+  adb shell dumpsys activity exit-info $app 2>/dev/null | grep -E 'timestamp|reason|description|importance|pss' | head -24 || true
+  adb logcat -d -b events | grep -E "am_(kill|proc_died|proc_start|crash|anr|low_memory|wtf).*($app|webview)|am_low_memory" | cut -c1-220 | tail -20 || true
+  adb logcat -d | grep -E "Killing .*($app|webview)|Force stopping|lowmemorykiller|PackageManager.*(webview|yules)|WebViewUpdate|installPackage" | cut -c1-240 | tail -30 || true
+}
+alive() { adb shell pidof $app > /dev/null || { echo "FAIL  the app is gone $1"; why; exit 1; }; }
 picture() { adb exec-out screencap -p > "$out/$1.png"; }
 memory() { adb shell dumpsys meminfo $app | awk '/TOTAL PSS:|TOTAL:/ {for (i = 1; i <= NF; i++) if ($i ~ /^[0-9]+$/) {print $i; exit}} /^ *TOTAL +[0-9]/ {print $2; exit}' | head -1; }
 start() { adb shell am start -W -n $app/.Page | grep -E 'TotalTime|Error' || true; }
