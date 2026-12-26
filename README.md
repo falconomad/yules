@@ -108,8 +108,8 @@ select cron.schedule('good-morning', '*/15 * * * *', $$
     headers := jsonb_build_object('x-morning-key', (select decrypted_secret from vault.decrypted_secrets where name = 'morning_key'))) $$);
 ```
 
-## Put `consent_and_sharing`, `no_estimates_on_the_server` and `his_daily_experience` live
-Do this, in this order, right before the new app is installed on her phone, not earlier. From then on he gets only neutral ideas until she has agreed in the new app, and the old app can't ask her. The new app doesn't work without them.
+## Put `consent_and_sharing`, `no_estimates_on_the_server`, `his_daily_experience` and `same_moment` live
+Do this, in this order, right before the new app is installed on her phone, not earlier. From then on he gets only neutral ideas until she has agreed in the new app, and the old app can't ask her. The new app doesn't work without the first three. `same_moment` fixes a rare mistake and may also go live earlier, on its own.
 
 ## Turn on the forgotten password
 Yules asks for a code, but Supabase only sends a link by default.
