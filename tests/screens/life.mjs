@@ -114,6 +114,38 @@ await Promise.all([
     ok(await page.evaluate(() => app.view !== 'join'), 'the page stays stuck after his code was checked');
     await close();
   },
+  // The keyboard takes half of the screen. The button after the last field has to be above it.
+  async () => {
+    const { page, close } = await open(him);
+    await page.evaluate(() => app.act('leave', undefined, document.createElement('i')));
+    await page.waitForFunction(() => app.view === 'welcome' && !app.jobs.size);
+    for (const [view, first, last] of [['join', '[name=name]', '.code'], ['login', '[name=email]', '[name=password]'], ['signup', '[name=name]', '[name=password]']]) for (const [width, height] of [[402, 472], [360, 420], [375, 380]]) {
+      await page.setViewportSize({ width, height: height + 340 });
+      await page.evaluate(v => { document.documentElement.style.setProperty('--top', '59px'); app.go(v); }, view);
+      await page.focus(first);
+      await page.setViewportSize({ width, height });
+      await page.waitForTimeout(100);
+      await page.focus(last);
+      const { button, field } = await page.evaluate(() => ({ button: app.ui.querySelector('.pill.main').getBoundingClientRect().bottom, field: document.activeElement.getBoundingClientRect().top }));
+      ok(button <= height && field >= 0, `${view}, ${width}x${height}: the keyboard hides the button (${Math.round(button)}) or the field (${Math.round(field)})`);
+    }
+    await close();
+  },
+  // An iPhone tells the page that it was turned before the page has its new size.
+  async () => {
+    const { page, close } = await open(her);
+    await page.evaluate(() => { app.tab = 'calendar'; app.go('her'); });
+    await page.setViewportSize({ width: 780, height: 390 });
+    await page.waitForTimeout(100);
+    await page.evaluate(() => { app.el.style.width = '780px'; });       // still as wide as before
+    await page.setViewportSize({ width: 390, height: 780 });
+    await page.waitForTimeout(100);
+    await page.evaluate(() => { app.el.style.width = ''; });
+    await page.waitForTimeout(1200);      // it glides there
+    const middle = await page.evaluate(() => { const b = app.cv.getBoundingClientRect(); return b.left + b.width / 2; });
+    ok(Math.abs(middle - 195) < 5, 'after turning the phone Pip stands at ' + Math.round(middle) + ' instead of 195');
+    await close();
+  },
   // Signed in, but the connection is gone before anything of hers has arrived.
   async () => {
     const { w, page, close } = await open(him), week = w.answers.my_week;

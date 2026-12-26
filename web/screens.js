@@ -736,17 +736,31 @@ class App extends Tracker {
 
 /* ---- Go ---- */
 const app = new App(0);
+/** She is writing: the field stays in view, and the button that comes after it too, if there is room for both above the keyboard. */
+const reveal = () => {
+  const field = document.activeElement, next = $('.body .pill.main', app.ui);
+  if (!field?.matches('input,textarea,select')) return;
+  next?.scrollIntoView({ block: 'nearest' });
+  field.scrollIntoView({ block: next ? 'nearest' : 'center' });
+};
 const fit = () => {
   // The keyboard makes the page shorter instead of covering the fields.
-  const v = window.visualViewport, typing = /INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName);
-  if (v?.scale > 1.01) return;       // two fingers: a closer look, not a smaller page
-  if (v) { $('#desk').style.height = v.height + 'px'; scrollTo(0, 0); }
-  if (!app.view) return;
-  if (typing) { app.stage(); document.activeElement.scrollIntoView({ block: 'center' }); }
-  else if (app.view === 'her' && app.tab === 'cycle' && !expecting() && S.her) { app.cyc(); app.stage(); }
-  else app.stage();
+  const v = window.visualViewport;
+  if (!v || v.scale > 1.01) return;       // two fingers: a closer look, not a smaller page
+  $('#desk').style.height = v.height + 'px';
+  scrollTo(0, 0);
 };
 (window.visualViewport || window).addEventListener('resize', fit);
+/** The page has another size: turned, or shorter because of the keyboard. An iPhone says so before it has finished turning, so what counts is the page itself. */
+new ResizeObserver(() => {
+  if (!app.view) return;
+  const typing = /INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName);
+  if (!typing && app.view === 'her' && app.tab === 'cycle' && !expecting() && S.her && $('.curve', app.ui)) app.cyc();
+  app.stage();
+  if (typing) reveal();
+}).observe(app.el);
+// From one field to the next the keyboard stays, so nothing changes its size.
+app.ui.addEventListener('focusin', e => { if ($('.body .pill.main', app.ui) && e.target.matches('input')) reveal(); });
 document.fonts?.ready.then(() => app.view && app.stage());
 native('insets').then(i => i && inset(i.top, i.bottom)).catch(() => {});
 /** Android tells how much of the screen its bars cover. */
