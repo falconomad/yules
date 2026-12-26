@@ -38,7 +38,7 @@ import java.io.File
 /** Taps on the real notification and the real widget, on a simulated phone. Yules is never opened. */
 @Suppress("DEPRECATION")
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34], application = Application::class)
+@Config(sdk = [35], application = Application::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class OneTapTest {
     private val phone: Context = RuntimeEnvironment.getApplication()
