@@ -65,7 +65,9 @@ function trouble(big) {
   return [...new Set(out)];
 }
 
-const browser = await chromium.launch(process.env.CHROME ? { executablePath: process.env.CHROME } : { channel: 'chrome' });
+// The invented server answers. Even a question that slips past it, for example while a page closes, never reaches the live one.
+const OFFLINE = ['--no-proxy-server', '--host-resolver-rules=MAP *.supabase.co ~NOTFOUND'];
+const browser = await chromium.launch({ ...(process.env.CHROME ? { executablePath: process.env.CHROME } : { channel: 'chrome' }), args: OFFLINE });
 let bad = 0, count = 0;
 async function look(scheme, text, [title, kept, now, taps = []]) {
   const context = await browser.newContext({ viewport: { width: 375, height: 700 }, colorScheme: scheme, reducedMotion: 'reduce', deviceScaleFactor: 1 }), page = await context.newPage(), found = [];

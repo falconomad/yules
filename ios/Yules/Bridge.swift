@@ -10,6 +10,7 @@ final class Bridge: NSObject, WKScriptMessageHandlerWithReply, WKNavigationDeleg
 
     /// True once the page has caught up after opening. What he already sees on opening needs no message.
     private var isWarm = false
+    private var crashes = 0
     private var watcher: NSObjectProtocol?
 
     override init() {
@@ -101,12 +102,17 @@ final class Bridge: NSObject, WKScriptMessageHandlerWithReply, WKNavigationDeleg
     /// How large the person wants letters to be. 1 is the usual size.
     private var letters: Double { UIFontMetrics(forTextStyle: .body).scaledValue(for: 100) / 100 }
     private var zoom: NSKeyValueObservation?
+    private var place: NSKeyValueObservation?
     private var size: NSObjectProtocol?
 
     /// Two fingers enlarge the page, and then it can be moved. The rest of the time it stays where it is.
     func watch(_ web: WKWebView) {
         zoom = web.scrollView.observe(\.zoomScale) { view, _ in
             MainActor.assumeIsolated { view.isScrollEnabled = view.zoomScale > 1.01 }
+        }
+        // For the keyboard the page makes itself shorter. iOS would push it up as well, and the button below the field would be gone.
+        place = web.scrollView.observe(\.contentOffset) { view, _ in
+            MainActor.assumeIsolated { if view.zoomScale <= 1.01, !view.isZooming, view.contentOffset != .zero { view.contentOffset = .zero } }
         }
         size = NotificationCenter.default.addObserver(forName: UIContentSizeCategory.didChangeNotification, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated {
@@ -150,6 +156,8 @@ final class Bridge: NSObject, WKScriptMessageHandlerWithReply, WKNavigationDeleg
         let sheet = UIActivityViewController(activityItems: [item], applicationActivities: nil)
         sheet.popoverPresentationController?.sourceView = web
         sheet.popoverPresentationController?.sourceRect = CGRect(x: web.bounds.midX, y: web.bounds.maxY - 120, width: 1, height: 1)
+        // Her whole diary is in that file. Once it has been handed on, no copy stays behind.
+        if let file = item as? URL { sheet.completionWithItemsHandler = { _, _, _, _ in try? FileManager.default.removeItem(at: file) } }
         top.present(sheet, animated: true)
     }
 
@@ -161,6 +169,8 @@ final class Bridge: NSObject, WKScriptMessageHandlerWithReply, WKNavigationDeleg
 
     /// iOS may clear the page from memory while the app is in the background.
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
-        webView.load(URLRequest(url: PageFiles.start))
+        // If drawing in 3D has taken the page down twice while she was looking, it goes on without 3D.
+        if UIApplication.shared.applicationState == .active { crashes += 1 }
+        webView.load(URLRequest(url: crashes < 2 ? PageFiles.start : PageFiles.plain))
     }
 }
