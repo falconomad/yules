@@ -14,18 +14,32 @@ struct Card: Codable, Equatable {
     var text: String?
     var idea: String?
     var isDone = false
+    /// Hers only: she may answer here, whom it reaches, and whether "Period started" makes sense.
+    var mayAnswer = false
+    var to: String?
+    var mayStart = false
+    var account = ""
+    /// What has arrived on the iPhone from her Watch.
+    var got: [String] = []
 
     init() {}
 
     /// Nil: nobody is signed in or connected any more, and the Watch forgets everything.
-    init(_ plan: Plan?, done: Done?, day: String) {
+    init(_ plan: Plan?, done: Done?, day: String, account: String = "", got: [String] = []) {
         guard let plan else { return }
         role = plan.isHis ? .him : .her
         name = plan.name
         self.day = day
         let today = plan.days.first { $0.day == day }
         mood = today?.mood
-        guard plan.isHis else { return }
+        guard plan.isHis else {
+            mayAnswer = plan.quick != nil && !account.isEmpty
+            to = plan.quick?.to
+            mayStart = mayAnswer && plan.quick?.period == true
+            self.account = account
+            self.got = got
+            return
+        }
         text = plan.isBare ? nil : today?.text
         idea = today?.idea
         isDone = idea.map { done?.day == day && done?.tips.contains($0) == true } ?? false
@@ -39,6 +53,7 @@ struct Card: Codable, Equatable {
         fresh.name = name
         fresh.day = today
         if role == .him { fresh.idea = Self.neutral }
+        (fresh.mayAnswer, fresh.to, fresh.mayStart, fresh.account, fresh.got) = (mayAnswer, to, mayStart, account, got)
         return fresh
     }
     static let neutral = "Ask about the best part of her day, and then one more question."

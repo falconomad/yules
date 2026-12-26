@@ -30,9 +30,12 @@ test('a wrong clock does not hold it back for hours', async () => {
 });
 test('the phone may only ask after she agreed, and knows who would see the answer', () => {
   const page = start([]), quick = more => { page.run(her + yes + (more || '')); return JSON.stringify(page.run('plan().quick')); };
-  assert.equal(quick(), '{"to":"Tom"}');
-  assert.equal(quick('S.her.paused = true'), '{"to":null}');
-  assert.equal(quick('S.her.sees = []'), '{"to":null}');
-  assert.equal(quick('S.partner = null'), '{"to":null}');
+  assert.equal(quick(), '{"to":"Tom","period":false}');
+  assert.equal(quick('S.her.paused = true'), '{"to":null,"period":false}');
+  assert.equal(quick('S.her.sees = []'), '{"to":null,"period":false}');
+  assert.equal(quick('S.partner = null'), '{"to":null,"period":false}');
   assert.equal(quick('S.consent = {}'), undefined);
+  // "Period started" on her Watch: not in the first two weeks of one, and not during a pregnancy.
+  assert.match(quick('S.her.periods = [{ s: plus(today(), -20), e: null }]'), /"period":true/);
+  assert.match(quick('S.her.periods = [{ s: plus(today(), -20), e: null }]; S.her.due = plus(today(), 100)'), /"period":false/);
 });

@@ -47,6 +47,15 @@ A cycle app for couples. She enters one date and Pip acts out the mood of every 
 - The server remembers for 60 days which lines he got, so that no message comes back earlier. It chooses only from what he may see. On a day she keeps to herself he gets the same as on a day she writes nothing.
 - She can mark what she likes under Settings. It decides which ideas he gets, and he never sees the list.
 
+## The Apple Watch apps
+
+- They come along with the iPhone app. Xcode may ask to download watchOS once. Android phones have no Watch app yet, so a Watch only works for whoever has the iPhone.
+- **His:** Bo, one sentence and one small idea with "Done". If she removes him, the card goes as soon as his iPhone knows. Without the iPhone it lasts until the end of its day.
+- **Hers:** "How are you?" with six faces. One tap answers, and she can take it back for ten seconds. "Period started" asks once more. Everything else stays on the phone.
+- **Offline:** what she taps stays on the Watch until the iPhone has saved it. The iPhone sends it on, and each tap counts once however often it arrives.
+- **Private:** the Watch has no login. The watch face shows Bo or Pip and nothing else. Signing out on the iPhone clears the Watch when the two next meet, and with it anything that was still waiting there.
+- The rules are in `ios/Link` and are tested without a Watch: `tests/ios/run.sh`.
+
 ## One-tap check-in
 - Each morning Pip asks "How are you today?" in a notification and in her widget. One tap on a face is the whole answer, and Yules stays closed. On an iPhone, hold the notification to see the faces.
 - The answer is written down at once and held for ten seconds with an "Undo". Then the phone sends it, and tells him if she shares her mood. Without a connection it waits like everything else.
