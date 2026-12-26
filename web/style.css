@@ -125,3 +125,7 @@ textarea{display:block;width:100%;min-height:88px;border:0;border-radius:18px;ba
 .night .sheet{--acc:#ff9dbf;--on:#4a0826;--glass:#4b2f41;box-shadow:0 12px 40px #0009}.night .dim{background:#0009}.night [aria-checked=true] .sw::after{background:var(--on)}.night [aria-checked=false] .sw{background:#ffffff38}
 .night .d.fertile span{color:#efe6ff}.night .d.ovulation span{color:#2a1248}
 [tabindex="-1"]{outline:none}
+
+/* Nobody has touched anything for a minute: the letters rest too. */
+.rests *{animation-play-state:paused!important}
+@media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}

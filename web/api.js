@@ -12,7 +12,7 @@ let asks = 0;
 function answer(id, value) { asked.get(id)?.(value); asked.delete(id); }
 async function native(what, value = null) {
   if (ios) return ios.postMessage({ what, value });
-  if (droid && (what === 'sync' || what === 'token')) return new Promise(done => { asked.set(++asks, done); droid.start(what, JSON.stringify(value), asks); });
+  if (droid && (what === 'sync' || what === 'token' || what === 'plan')) return new Promise(done => { asked.set(++asks, done); droid.start(what, JSON.stringify(value), asks); });
   if (droid) return JSON.parse(droid.call(what, JSON.stringify(value)) || 'null');
   if (what === 'load') return JSON.parse(localStorage.getItem('yules:' + value) || 'null');
   if (what === 'save') { value.data === null ? localStorage.removeItem('yules:' + value.key) : localStorage.setItem('yules:' + value.key, JSON.stringify(value.data)); return null; }
@@ -43,7 +43,7 @@ const api = {
       });
       const text = await answer.text();
       let data = null;
-      try { data = text ? JSON.parse(text) : null; } catch { /* not JSON */ }
+      try { data = text ? JSON.parse(text) : null; } catch { if (answer.ok) return null; /* that wasn't our server, for example a hotel's Wi-Fi */ }
       return { ok: answer.ok, status: answer.status, data };
     } catch { return null; } finally { clearTimeout(timer); }
   },

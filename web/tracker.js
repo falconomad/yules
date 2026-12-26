@@ -9,7 +9,7 @@ const START = midnight(new Date(1970, 0, 1)), num = d => diff(d, START), asDay =
 const facts = () => ({ periods: S.her.periods.map(p => ({ s: num(p.s), e: p.e ? num(p.e) : null })), L: S.her.L, P: S.her.P, now: num(today()), expecting: expecting() });
 /** What her own entries say about a day of the running cycle: {mood, hits, of}, or null. It is worked out once for every page. */
 let learned = null;
-const lessons = () => learned ??= Core.moods(Object.entries(S.days).map(([k, e]) => ({ day: num(day(k)), mood: e.sym?.includes('flirty') ? null : e.mood })), facts());
+const lessons = () => learned?.day === iso(today()) ? learned : learned = { day: iso(today()), ...Core.moods(Object.entries(S.days).map(([k, e]) => ({ day: num(day(k)), mood: e.sym?.includes('flirty') ? null : e.mood })), facts()) };
 const guess = d => S.guess === false || expecting() ? null : lessons().mood(num(d));
 const because = g => `You felt ${MOODS[g.mood].name.toLowerCase()} on ${g.hits} of ${g.of} similar days.`;
 const due = () => plus(newest(), S.her.L);
@@ -66,8 +66,10 @@ const LIKES = { tea: 'Hot drinks', quiet: 'Quiet time', walk: 'Walks', space: 'T
 class Tracker extends Phone {
   /** Draws a page. Whoever moves by keyboard or screen reader stays where they were, or starts at the title of a new page. */
   html(x) {
-    const was = this.ui.contains(document.activeElement) ? { ...document.activeElement.dataset } : {}, page = [this.view, this.tab, this.page].join();
+    const was = this.ui.contains(document.activeElement) ? { ...document.activeElement.dataset } : {}, page = [this.view, this.tab, this.page].join(), y = page === this.shownPage && $('.body', this.ui)?.scrollTop || 0;
     this.ui.innerHTML = x;
+    // The same page once more: it stays where it was, and doesn't come floating in again.
+    if (page === this.shownPage) { const body = $('.body', this.ui); body?.classList.remove('fade'); if (y) body.scrollTop = y; }
     const same = was.a && [...this.ui.querySelectorAll('[data-a]')].find(b => b.dataset.a === was.a && b.dataset.v === was.v && b.dataset.f === was.f);
     if (page === this.shownPage || !this.shownPage) same?.focus({ preventScroll: true });
     else this.toTitle();
@@ -107,7 +109,7 @@ class Tracker extends Phone {
     const maybe = guess(d);
     const usual = common(k), parts = e ? [e.mood && MOODS[e.mood].name, ...e.sym.map(x => SYM[x][0]), e.flow && FLOW[e.flow] + ' flow', e.intimacy && 'Intimacy', e.pill && 'Pill taken', e.weight != null && shown('weight', e.weight) + ' ' + unit('weight'), e.temperature != null && shown('temperature', e.temperature) + ' ' + unit('temperature'), e.note && 'Note'].filter(Boolean) : [];
     const b = (a, t) => `<button class="chip" data-a="${a}">${t}</button>`;
-    box.innerHTML = `<h2>${diff(d, today()) ? fmt(d) : 'Today'}${KIND[k.kind] ? `<small>${KIND[k.kind]}</small>` : ''}</h2>${parts.length ? `<p>${esc(parts.join(' · '))}</p>` : `<p>${maybe ? `Maybe ${MOODS[maybe.mood].name.toLowerCase()}. ${because(maybe)}` : ahead ? 'Nothing to say about this day yet.' : 'Nothing written down.'}${usual.length ? ` Common: ${usual.map(x => SYM[x][0].toLowerCase()).join(', ')}.` : ''}</p>`}${ahead ? '' : `<div class="opts" style="margin-top:12px">${b('open-day', parts.length ? 'Change entries' : 'Write something down')}${S.her.periods.some(p => !diff(p.s, d)) ? (S.her.periods.length > 1 ? b('unperiod', 'Remove this period') : '') : b('start-here', 'Period started')}${period && diff(d, period.s) > 0 && (!period.e || diff(period.e, d)) ? b('end-here', 'Period ended') : ''}</div>`}`;
+    box.innerHTML = `<h2>${diff(d, today()) ? fmt(d) : 'Today'}${KIND[k.kind] ? `<small>${KIND[k.kind]}</small>` : ''}</h2>${parts.length ? `<p>${esc(parts.join(' · '))}</p>` : `<p>${maybe ? `Maybe ${MOODS[maybe.mood].name.toLowerCase()}. ${because(maybe)}` : ahead ? 'Nothing to say about this day yet.' : 'Nothing written down.'}${usual.length ? ` Common: ${usual.map(x => SYM[x][0].toLowerCase()).join(', ')}.` : ''}</p>`}${ahead ? '' : `<div class="opts" style="margin-top:12px">${b('open-day', parts.length ? 'Change entries' : 'Write something down')}${S.her.periods.some(p => !diff(p.s, d)) ? (S.her.periods.length > 1 ? b('unperiod', 'Remove this period') : '') : diff(today(), d) < 799 ? b('start-here', 'Period started') : ''}${period && diff(d, period.s) > 0 && (!period.e || diff(period.e, d)) ? b('end-here', 'Period ended') : ''}</div>`}`;
   }
 
   /* ---- The diary of one day ---- */

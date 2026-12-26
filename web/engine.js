@@ -54,8 +54,8 @@ const DAY=864e5,midnight=d=>{d=new Date(d);d.setHours(12,0,0,0);return d},today=
 const FS=$('#fs').textContent.trim(),VS='#version 300 es\nin vec2 p;void main(){gl_Position=vec4(p,0,1);}';
 class Phone{
  constructor(who){this.who=who;this.view='welcome';this.tab='cycle';this.look=HELLO;this.kick=0;this.kv=0;this.yaw=0;this.pit=0;this.yv=0;this.pv=0;this.mm={joy:0,anger:0,sad:0,sleep:0,wow:0};{const c=shades(who?HELLO.him:HELLO.her);this.col={top:rgb(c.top),bot:rgb(c.bottom)}};this.scale=1;this.slow=0;
-  const el=this.el=document.createElement('section');el.className='phone';el.setAttribute('aria-label',who?'Yules':'Yules');el.innerHTML='<div class="sky"></div><canvas class="me" aria-hidden="true"></canvas><div class="ui"></div><canvas class="fx" aria-hidden="true"></canvas><div class="banner" role="status"></div>';
-  $('#desk').append(el);this.sky=$('.sky',el);this.cv=$('canvas.me',el);this.fc=$('canvas.fx',el);this.fg=this.fc.getContext('2d');this.bits=[];this.fitN=-1;this.fit=1;this.trick=0;this.ambient=0;this.now={a:[.5,.1,.5,.1],hop:0,roll:0,sq:0,look:0,f:[0,0],lift:0,wink:0};this.ui=$('.ui',el);this.banner=$('.banner',el);this.losses=0;this.crawls=0;this.gl();this.touch();if(!this.copies)this.cv.addEventListener('webglcontextlost',e=>{e.preventDefault();this.lost=1});if(!this.copies)this.cv.addEventListener('webglcontextrestored',()=>{this.gl();this.lost=0});
+  const el=this.el=document.createElement('section');el.className='phone';el.setAttribute('aria-label','Yules');el.innerHTML='<div class="sky"></div><canvas class="me" aria-hidden="true"></canvas><div class="ui"></div><canvas class="fx" aria-hidden="true"></canvas><div class="banner" role="status"></div>';
+  $('#desk').append(el);this.sky=$('.sky',el);this.cv=$('canvas.me',el);this.fc=$('canvas.fx',el);this.fg=this.fc.getContext('2d');this.bits=[];this.fitN=-1;this.fit=1;this.trick=0;this.ambient=0;this.now={a:[.5,.1,.5,.1],hop:0,roll:0,sq:0,look:0,f:[0,0],lift:0,wink:0};this.ui=$('.ui',el);this.banner=$('.banner',el);this.losses=0;this.crawls=0;this.best=1;this.limit=.026;this.pace=.016;this.fast=0;this.gl();this.touch();if(!this.copies)this.cv.addEventListener('webglcontextlost',e=>{e.preventDefault();this.lost=1});if(!this.copies)this.cv.addEventListener('webglcontextrestored',()=>{this.lost=0;if(!this.flat)this.gl()});
   this.ui.addEventListener('click',e=>{const b=e.target.closest('[data-a]');if(b&&!b.disabled)this.act(b.dataset.a,b.dataset.v,b)})}
  /* Two ways to the screen. The iPhone shows the 3D picture itself. On Android it is drawn out of sight and then copied, because some
     phones show a 3D picture as an empty white box. If 3D does not work at all, painted figures take its place: never an empty space. */
@@ -65,7 +65,9 @@ class Phone{
   const g=this.g=c.getContext('webgl2',{premultipliedAlpha:true,antialias:false,preserveDrawingBuffer:false});if(!g)return this.giveUp('no 3D');
   this.wait=g.getExtension('KHR_parallel_shader_compile');const info=g.getExtension('WEBGL_debug_renderer_info');this.chip=info?String(g.getParameter(info.UNMASKED_RENDERER_WEBGL)):'';
   g.bindBuffer(g.ARRAY_BUFFER,g.createBuffer());g.bufferData(g.ARRAY_BUFFER,new Float32Array([-1,-1,3,-1,-1,3]),g.STATIC_DRAW);g.enableVertexAttribArray(0);g.vertexAttribPointer(0,2,g.FLOAT,false,0,0)}
- giveUp(why){this.flat=why;console.warn('No 3D: '+why)}
+ giveUp(why){this.flat=why;console.warn('No 3D: '+why);
+  // A canvas that was meant for 3D can't be painted on, so a new one takes its place.
+  if(!this.copies){const c=this.cv.cloneNode();this.cv.replaceWith(c);this.cv=c;this.flat2d=c.getContext('2d');if(this.canBeHeld)this.hold()}}
  /** The small program for one outfit. It is made in the background and may not be ready yet. */
  program(who,fit){const g=this.g,key=who+':'+fit,old=this.programs[key];if(!g||this.lost)return null;
   if(!old){const p=g.createProgram(),make=(t,s)=>{const h=g.createShader(t);g.shaderSource(h,s);g.compileShader(h);g.attachShader(p,h);return h};make(g.VERTEX_SHADER,VS);const f=make(g.FRAGMENT_SHADER,FS.replace('#version 300 es',`#version 300 es\n#define WHO ${who}\n#define FIT ${fit}`));g.bindAttribLocation(p,0,'p');g.linkProgram(p);this.programs[key]={p,f,ready:false};return null}
@@ -81,9 +83,10 @@ class Phone{
   c.setTransform(1,0,0,1,0,0);c.clearRect(0,0,n,n);if(!i.complete||!i.naturalWidth)return;const one=n/3,q=1+Math.max(-.6,Math.min(1,this.kick*2))*.12+w.sq+.01*Math.sin(performance.now()/530);
   c.fillStyle=`rgba(120,40,75,${.16*(1-w.hop*1.5)})`;c.beginPath();c.ellipse(n/2,n*.823,one*.62*(1-w.hop),one*.075,0,0,7);c.fill();
   c.translate(n/2,n*.78-w.hop*one);c.scale(1/Math.sqrt(q),q);c.translate(0,-n*.24);c.rotate(-w.roll);const turn=Math.cos(this.yaw+o.spin);c.scale(Math.abs(turn)<.12?.12:turn,1);c.translate(0,n*.24);c.drawImage(i,-n*.4,n*(.0667-.78),n*.8,n*.8)}
- touch(){const c=this.cv;let d=null;
+ touch(){
   // Anywhere else on the screen, a tap throws a little of the mood into the air. Every letter of the big word jumps on its own.
-  this.el.addEventListener('pointerdown',e=>{const b=this.el.getBoundingClientRect(),x=e.clientX-b.left,y=e.clientY-b.top,l=e.target.closest('.word i');if(l){l.classList.remove('pop');void l.offsetWidth;l.classList.add('pop');this.burst(x,y,5)}else if(e.target===this.el||e.target===this.sky||e.target===this.ui)this.burst(x,y,8);else if(e.target.closest('.pill.main,.tabs button,.chip'))this.burst(x,y,4)});c.addEventListener('pointerdown',e=>{d={x:e.clientX,y:e.clientY,m:0};c.setPointerCapture(e.pointerId);this.kv-=2.2});
+  this.el.addEventListener('pointerdown',e=>{const b=this.el.getBoundingClientRect(),x=e.clientX-b.left,y=e.clientY-b.top,l=e.target.closest('.word i');if(l){l.classList.remove('pop');void l.offsetWidth;l.classList.add('pop');this.burst(x,y,5)}else if(e.target===this.el||e.target===this.sky||e.target===this.ui)this.burst(x,y,8);else if(e.target.closest('.pill.main,.tabs button,.chip'))this.burst(x,y,4)});this.canBeHeld=true;this.hold()}
+ hold(){const c=this.cv;let d=null;c.addEventListener('pointerdown',e=>{d={x:e.clientX,y:e.clientY,m:0};c.setPointerCapture(e.pointerId);this.kv-=2.2});
   c.addEventListener('pointermove',e=>{if(!d)return;const dx=e.clientX-d.x,dy=e.clientY-d.y;d.m+=Math.abs(dx)+Math.abs(dy);d.x=e.clientX;d.y=e.clientY;this.yaw=Math.max(-.9,Math.min(.9,this.yaw-dx*.007));this.pit=Math.max(-.5,Math.min(.5,this.pit-dy*.005));this.held=1});
   const up=()=>{if(d&&d.m<8)this.perform();d=null;this.held=0};c.addEventListener('pointerup',up);c.addEventListener('pointercancel',up)}
  wear(look){const f=look.fit;if(look!==this.look){this.next=f!==this.fitN?f:undefined;this.patience=0;if(!this.flat)this.program(this.who,f);this.kv+=3;this.look=look;}
@@ -109,7 +112,7 @@ class Phone{
    g.save();g.translate(b.x,b.y);g.rotate(b.k==='heart'||b.k==='z'?sin(b.r)*.35:b.r);g.globalAlpha=(1-u*u)*(b.k==='steam'||b.k==='puff'?.75:.95);g.fillStyle=b.c||(b.k==='petal'?['#ff8fb3','#fff','#ffb38a','#d99bf0'][Math.floor(b.s*7)%4]:b.k==='steam'||b.k==='puff'?'#fff':acc);g.beginPath();
    if(b.k==='petal')g.ellipse(0,0,z,z*.55,0,0,7);else if(b.k==='steam'||b.k==='puff')g.arc(0,0,z,0,7);else if(b.k==='heart'){g.moveTo(0,z*.9);g.bezierCurveTo(-z*1.5,-z*.1,-z*.7,-z*1.1,0,-z*.4);g.bezierCurveTo(z*.7,-z*1.1,z*1.5,-z*.1,0,z*.9)}else if(b.k==='bolt'){for(const[x,y]of[[.2,-1],[-.6,.15],[-.05,.15],[-.2,1],[.6,-.2],[.05,-.2]])g.lineTo(x*z,y*z)}else if(b.k==='bar')g.rect(-z*.6,-z*.3,z*1.2,z*.6);else{g.font=`800 ${z*1.5}px Nunito,sans-serif`;g.fillText('z',0,0)}
    g.fill();g.restore();return true})}
- place(top,size,left='50%'){Object.assign(this.cv.style,{top:top+'px',width:size+'px',height:size+'px',left})}
+ place(top,size,left='50%'){this.size=size;Object.assign(this.cv.style,{top:top+'px',width:size+'px',height:size+'px',left})}
  frame(t,dt,real){const g=this.g;if(this.el.offsetParent===null&&!this.el.offsetWidth)return;const k=1-Math.exp(-dt*(calm?60:7)),lk=this.look;
   this.kv+=(-160*this.kick-9*this.kv)*dt;this.kick+=this.kv*dt;
   // Changing clothes: the old outfit shrinks away, the new one pops on.
@@ -121,20 +124,31 @@ class Phone{
   const face=this.who?lk.hm:lk.m;for(const m in this.mm){const goal=Math.max(0,Math.min(1.1,(face[m]||0)*(o.m&&m!=='sleep'?Math.max(0,1-(o.m.joy||0)-(o.m.wow||0)):1)+(o.m?.[m]||0)));this.mm[m]+=(goal-this.mm[m])*(o.m?kk:k)}
   const mix=(a,h)=>rgb(h).forEach((v,i)=>a[i]+=(v-a[i])*k);mix(this.col.top,this.top);mix(this.col.bot,this.bottom);this.drift(dt);this.paint(dt);
   const css=a=>`rgb(${a.map(v=>Math.round(v*255))})`,bg=`linear-gradient(${css(this.col.top)},${css(this.col.bot)} 66%)`;if(bg!==this.bg)this.sky.style.background=this.bg=bg;
-  const n=Math.round(this.cv.offsetWidth*Math.min(2,devicePixelRatio)*this.scale);if(n<2)return;if(this.cv.width!==n)this.cv.width=this.cv.height=n;if(this.off&&this.off.width!==n)this.off.width=this.off.height=n;
-  // Older phones get a slightly softer picture instead of a slow one.
-  if(real>.026){if(++this.slow>25){if(this.scale>.45)this.scale*=.85;else if(this.copies&&++this.crawls>4)this.giveUp('slow');this.slow=0}}else this.slow=Math.max(0,this.slow-1);
+  if(this.unseen)return;
+  // The size it is growing to, not the one it has at this moment: making a new picture sixty times a second stutters.
+  const n=Math.round((this.size||this.cv.offsetWidth)*Math.min(2,devicePixelRatio)*this.scale);if(n<2)return;if(this.cv.width!==n)this.cv.width=this.cv.height=n;if(this.off&&this.off.width!==n)this.off.width=this.off.height=n;
+  this.keepPace(real);if(this.lost&&(this.away=(this.away||0)+real)>4)this.giveUp('lost');else if(!this.lost)this.away=0;
   const m=this.mm,ready=this.flat||this.lost?null:this.program(this.who,this.fitN);
-  if(!ready){if(this.copies)this.paintFigure(n,o,w);return}
+  if(!ready){if(this.flat2d)this.paintFigure(n,o,w);return}
   const u=ready.u;if(this.shownProgram!==ready){g.useProgram(ready.p);this.shownProgram=ready}
   g.viewport(0,0,n,n);g.uniform2f(u.res,n,n);g.uniform1f(u.time,calm?1:t);g.uniform1f(u.kick,Math.max(-.6,Math.min(1,this.kick*2)));g.uniform1f(u.fit,Math.max(.05,this.fit));g.uniform2f(u.pose,this.yaw+o.spin,this.pit+o.pit);g.uniform2f(u.feet,...w.f);g.uniform4f(u.arms,...w.a);g.uniform4f(u.body,w.hop,w.roll,w.sq,w.look);g.uniform4f(u.mA,m.joy,m.anger,m.sad,m.sleep);g.uniform1f(u.wow,m.wow);g.uniform1f(u.wink,w.wink);g.uniform1f(u.lift,w.lift);g.uniform3f(u.top,...this.col.top);g.uniform3f(u.bottom,...this.col.bot);g.drawArrays(g.TRIANGLES,0,3);
   if(this.copies){if(!ready.proven){if(!this.proves()){this.giveUp('picture');return}ready.proven=true}const c=this.flat2d;c.setTransform(1,0,0,1,0,0);c.clearRect(0,0,n,n);c.drawImage(this.off,0,0)}
   this.prepare(dt)}
+ /** Older phones get a slightly softer picture instead of a slow one. `real`: seconds since the last picture. */
+ keepPace(real){if(real>.15)return;this.pace+=(real-this.pace)*.1;
+  if(real<=this.limit){this.slow=Math.max(0,this.slow-1);
+   // It was only busy for a moment, for example while starting: sharp again.
+   if(++this.fast>900&&this.scale<this.best){this.scale=Math.min(this.best,this.scale/.85);this.fast=0;this.tries=1}return}
+  this.fast=0;if(++this.slow<=25)return;this.slow=0;if(this.scale===1)this.before=this.pace;
+  if(this.scale>.45){this.scale*=.85;if(this.tries)this.best=this.scale;return}
+  // Smaller, and not a bit faster: the phone itself only allows 30 pictures a second, to save power. Then a soft picture helps nobody.
+  if(this.pace<.04&&this.pace>this.before*.85){this.scale=this.best=1;this.limit=.045;this.tries=0;return}
+  if(this.copies&&++this.crawls>4)this.giveUp('slow')}
  go(v){this.view=v;this.banner.classList.remove('in');this.draw()}
  // Nothing is really moving fast: then 30 pictures a second are enough and save battery.
  get restful(){return!this.trick&&!this.held&&this.next===undefined&&Math.abs(this.fit-1)<.02&&Math.abs(this.kv)<.05&&this.bits.length<7}
  /** Puts the character into the free space of the page, which is above the text on a phone and beside it on a wide screen. */
- stage(){const g=$('.gap',this.ui);if(!g)return void(this.cv.style.visibility='hidden');const w=g.offsetWidth,h=g.offsetHeight,s=Math.max(110,Math.min(w+(this.wide?20:70),h*1.3+20,620));this.cv.style.visibility=h<60?'hidden':'visible';this.place(g.offsetTop+h/2-s/2-s*.02,s,g.offsetLeft+w/2+'px')}
+ stage(){const g=$('.gap',this.ui);this.unseen=!g||g.offsetHeight<60;if(!g)return void(this.cv.style.visibility='hidden');const w=g.offsetWidth,h=g.offsetHeight,s=Math.max(110,Math.min(w+(this.wide?20:70),h*1.3+20,620));this.cv.style.visibility=h<60?'hidden':'visible';this.place(g.offsetTop+h/2-s/2-s*.02,s,g.offsetLeft+w/2+'px')}
  get wide(){return this.el.clientWidth>this.el.clientHeight||this.el.clientWidth>=700}
 
  pick(n){const L=S.her.L;n=Math.max(1,Math.min(L,n));if(n===this.day)return;this.day=n;buzz('tick');this.cyc()}
