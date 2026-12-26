@@ -62,5 +62,5 @@ if grep -E 'Renderer process .*(crash|gone)|Render process.*crash|FATAL EXCEPTIO
 fi
 if grep -E 'chromium.*(Uncaught|SyntaxError|TypeError)' "$out/log.txt"; then echo "FAIL  an error in the page"; exit 1; fi
 if grep '^!!' "$out/server.txt"; then echo "FAIL  the app asked something the server doesn't know"; exit 1; fi
-[ "$(wc -l < "$out/server.txt")" -gt 40 ] || { echo "FAIL  the app hardly ever reached the server: $(wc -l < "$out/server.txt") questions"; exit 1; }
-echo "ok    Android $(adb shell getprop ro.build.version.release), $(wc -l < "$out/server.txt") questions to the server"
+[ "$(grep -c ' asked ' "$out/server.txt")" -gt 40 ] || { echo "FAIL  the app hardly ever reached the server: $(grep -c ' asked ' "$out/server.txt") questions"; exit 1; }
+echo "ok    Android $(adb shell getprop ro.build.version.release), $(grep -c ' asked ' "$out/server.txt") questions to the server"

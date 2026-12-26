@@ -55,9 +55,10 @@ if (process.argv[1]?.endsWith('server.mjs')) {
     for await (const part of ask) text += part;
     if (ask.method === 'OPTIONS') return answer.writeHead(200, head).end();
     const name = new URL(ask.url, 'http://x').pathname.split('/').pop();
-    console.log(ask.method, name);
+    const say = what => console.log(ask.method, name, what, new Date().toISOString().slice(11, 23));
+    say('asked');
     await new Promise(done => setTimeout(done, rnd() * 300));
-    if (rnd() < .08) return rnd() < .5 ? ask.socket.destroy() : answer.writeHead(503, head).end('ill');
+    if (rnd() < .08) { const cut = rnd() < .5; say(cut ? 'cut off' : 'ill'); return cut ? ask.socket.destroy() : answer.writeHead(503, head).end('ill'); }
     try { answer.writeHead(200, { ...head, 'content-type': 'application/json' }).end(JSON.stringify(w.answers[name](text ? JSON.parse(text) : null, ask.method) ?? null)); }
     catch (e) { console.log('!!', name, e.message); answer.writeHead(500, head).end(); }
   }).listen(+process.argv[2] || 8787);

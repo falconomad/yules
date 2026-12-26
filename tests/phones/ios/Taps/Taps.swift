@@ -95,13 +95,23 @@ final class Taps: XCTestCase {
         }
     }
 
+    private var refused: Bool { app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'No connection' OR label CONTAINS 'reach its server'")).firstMatch.exists }
+
     func testHer() {
         begin("I track my cycle", then: "I already have an account")
         tap("I already have an account")
         write("ana@example.com", into: app.textFields.firstMatch)
         write("longenough", into: app.secureTextFields.firstMatch)
         tap("Sign in")
-        for _ in 1...4 where app.buttons["Sign in"].exists { sleep(4); answerSystem(); if app.buttons["Sign in"].exists { app.buttons["Sign in"].tap() } }      // the connection is bad
+        // The connection is bad. Every try gets the time the app itself allows, and says how it ended.
+        for i in 1...5 {
+            let from = Date.now
+            sleep(1)
+            while Date.now.timeIntervalSince(from) < 20, !app.buttons["Settings"].exists, !refused { sleep(1); answerSystem() }
+            print("MEASURED signing in, try \(i): \(app.buttons["Settings"].exists ? "in" : refused ? "no connection" : "no answer") after \(Date.now.timeIntervalSince(from)) seconds")
+            if app.buttons["Settings"].exists || !app.buttons["Sign in"].exists { break }
+            app.buttons["Sign in"].tap()
+        }
         inside("her")
         tapAround(160, "her")
         openAgain()

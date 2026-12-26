@@ -21,6 +21,10 @@ for who in testHer testHim; do
   xcodebuild -project tests/phones/ios/Taps.xcodeproj -scheme Taps -destination "id=$phone" -derivedDataPath build/taps -resultBundlePath "$out/$who.xcresult" -only-testing:Taps/Taps/$who test > "$out/$who.txt" 2>&1 || {
     bad=1
     grep -A40 "There is no\|never got in" "$out/$who.txt" | head -60 || true
+    # Did its questions arrive, and what does the phone's own network say?
+    echo "--- the server, last questions:"; tail -25 "$out/server.txt"
+    curl -s -o /dev/null -m 5 -w '--- the server answers this Mac with %{http_code} after %{time_total} seconds\n' -X OPTIONS http://127.0.0.1:8787/x || echo "--- the server doesn't answer this Mac"
+    xcrun simctl spawn "$phone" log show --last 3m --style compact --predicate 'process CONTAINS "Networking" AND (eventMessage CONTAINS[c] "fail" OR eventMessage CONTAINS[c] "error" OR eventMessage CONTAINS "8787")' 2>/dev/null | cut -c1-260 | tail -40 || true
     # What is it doing at this moment?
     pid=$(pgrep -x Yules | head -1 || true); [ -n "$pid" ] && sample "$pid" 2 -file "$out/$who-sample.txt" > /dev/null 2>&1 && grep -m1 -A45 "Call graph" "$out/$who-sample.txt" || true
     xcrun simctl spawn "$phone" log show --last 3m --style compact --predicate 'process == "Yules" AND messageType >= 16' 2>/dev/null | cut -c1-240 | tail -40 || true
@@ -53,7 +57,7 @@ xcrun simctl spawn "$phone" log show --start "$began" --style compact --predicat
 if grep -iE 'WebProcessProxy.*(didClose|crash)|processDidTerminate.*crash' "$out/log.txt" | head; then echo "      (the page was closed: see above)"; fi
 if ls ~/Library/Logs/DiagnosticReports 2>/dev/null | grep -i yules; then echo "FAIL  a crash report"; cp ~/Library/Logs/DiagnosticReports/*ules* "$out/"; bad=1; fi
 if grep '^!!' "$out/server.txt"; then echo "FAIL  the app asked something the server doesn't know"; bad=1; fi
-[ "$(wc -l < "$out/server.txt")" -gt 40 ] || { echo "FAIL  the app hardly ever reached the server: $(wc -l < "$out/server.txt") questions"; bad=1; }
-echo "$(wc -l < "$out/server.txt") questions to the server"
+[ "$(grep -c ' asked ' "$out/server.txt")" -gt 40 ] || { echo "FAIL  the app hardly ever reached the server: $(grep -c ' asked ' "$out/server.txt") questions"; bad=1; }
+echo "$(grep -c ' asked ' "$out/server.txt") questions to the server"
 [ $bad = 0 ] && echo "ok    iPhone"
 exit $bad

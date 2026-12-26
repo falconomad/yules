@@ -149,6 +149,23 @@ await Promise.all([
     ok(Math.abs(middle - 195) < 5, 'after turning the phone Pip stands at ' + Math.round(middle) + ' instead of 195');
     await close();
   },
+  // Signing in fails, and she tries again: what went wrong before is no longer on the page while it works.
+  async () => {
+    const { w, page, close } = await open(him, 300), token = w.answers.token, trouble = () => page.evaluate(() => app.ui.querySelector('.err').textContent);
+    await page.evaluate(() => app.act('leave', undefined, document.createElement('i')));
+    await page.waitForFunction(() => app.view === 'welcome' && !app.jobs.size);
+    w.answers.token = () => { throw new Error('gone'); };
+    const go = () => page.evaluate(() => { app.act('enter', undefined, document.createElement('i')); });
+    await page.evaluate(() => { app.act('login'); app.ui.querySelector('[name=email]').value = 'ana@example.com'; app.ui.querySelector('[name=password]').value = 'longenough'; });
+    await go();
+    await page.waitForFunction(() => !app.jobs.size);
+    ok((await trouble()).startsWith('No connection'), 'signing in fails without a word');
+    w.answers.token = token;
+    await go();
+    ok(await trouble() === '', 'the old trouble stays on the page while she tries again');
+    await page.waitForFunction(() => app.view !== 'login', null, { timeout: 5000 }).catch(() => ok(false, 'the second try doesn’t bring her in'));
+    await close();
+  },
   // Signed in, but the connection is gone before anything of hers has arrived.
   async () => {
     const { w, page, close } = await open(him), week = w.answers.my_week;

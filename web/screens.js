@@ -509,6 +509,8 @@ class App extends Tracker {
   async run(b, job) {
     if (b.classList.contains('busy')) return;
     b.classList.add('busy');
+    const old = $('.err', this.ui);
+    if (old) old.textContent = '';       // that was the try before
     const work = job();
     this.jobs.add(work);
     try { await work; } catch (e) {
