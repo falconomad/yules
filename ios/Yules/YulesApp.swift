@@ -17,6 +17,7 @@ struct YulesApp: App {
         WindowGroup {
             Screen()
                 .ignoresSafeArea()
+                .accessibilityHidden(door.isShut)       // VoiceOver doesn't read what is behind the lock
                 .background(Color("Sky"))
                 .overlay { if door.isShut { DoorView(door: door) } }
         }
@@ -71,6 +72,7 @@ struct Screen: UIViewRepresentable {
 final class PageFiles: NSObject, WKURLSchemeHandler {
     static let scheme = "yules"
     static let start = URL(string: "yules://app/index.html")!
+    static let plain = URL(string: "yules://app/index.html#plain")!
 
     private let types = ["html": "text/html", "css": "text/css", "js": "text/javascript", "woff2": "font/woff2", "webp": "image/webp"]
 

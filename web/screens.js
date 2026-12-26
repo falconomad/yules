@@ -33,11 +33,19 @@ function plan() {
   if (S.him) return { role: 'him', name: S.him.name, ...clock(S.his.at), morning: S.his.on, ...discreet(), sign: S.him.sign, days: S.week.map(d => ({ day: d.day, text: d.text, ...(d.day === iso(today()) ? { mood: S.him.look, idea: S.him.ideas?.[0] || null } : { mood: null }) })), extra: [], daily: [] };
   return null;
 }
-const publish = () => native('plan', plan()).catch(() => {});
+let told = null;
+/** Only a real change is passed on: alarms, notifications and widgets are made anew each time. */
+function publish() {
+  const next = plan(), text = JSON.stringify(next);
+  if (text === told) return;
+  told = text;
+  native('plan', next).catch(() => { told = null; });
+}
 
 /* ---- Changes wait on the phone until the server has them. So everything can also be written down without a connection. ---- */
 const row = e => ({ mood: e.mood, symptoms: e.sym, flow: e.flow, intimacy: e.intimacy, pill: !!e.pill, mucus: e.mucus, weight: e.weight, temperature: e.temperature, note: e.note || null });
-const unrow = ({ symptoms, ...e }) => ({ ...e, ...(symptoms && { sym: symptoms }), ...('note' in e && { note: e.note || '' }) });
+/** A newer app may know moods and signs that this one doesn't. */
+const unrow = ({ symptoms, ...e }) => ({ ...e, ...(e.mood && !MOODS[e.mood] && { mood: null }), ...(symptoms && { sym: symptoms.filter(k => SYM[k]) }), ...('note' in e && { note: e.note || '' }) });
 /** Only the fields that differ. What she didn't touch must not overwrite what another phone wrote. */
 const changed = (entry, base) => { const a = row({ ...EMPTY(), ...entry }), b = row({ ...EMPTY(), ...base }); return Object.fromEntries(Object.entries(a).filter(([k, v]) => JSON.stringify(v ?? null) !== JSON.stringify(b[k] ?? null))); };
 const uuid = () => { const b = crypto.getRandomValues(new Uint8Array(16)); b[6] = b[6] & 15 | 64; b[8] = b[8] & 63 | 128; return [...b].map((n, i) => ([4, 6, 8, 10].includes(i) ? '-' : '') + n.toString(16).padStart(2, '0')).join(''); };
@@ -56,6 +64,7 @@ async function renewBox() {
   keepBox(await native('queue', { drop: 'old', add: old.map(({ entry, ...c }, i) => ({ ...c, id: uuid(), at: at + i, ...(entry && { set: row({ ...EMPTY(), ...entry }) }) })) }));
 }
 function apply(c) {
+  learned = null;
   if (c.do === 'log') { const e = { ...EMPTY(), ...S.days[c.day], ...unrow(c.set) }; isEmpty(e) ? delete S.days[c.day] : S.days[c.day] = e; }
   if (c.do === 'period') {
     const s = day(c.start), near = S.her.periods.find(p => Math.abs(diff(p.s, s)) < 15), e = c.end ? day(c.end) : near?.e && near.e >= s && diff(near.e, s) < 15 ? near.e : null;
@@ -92,6 +101,8 @@ const keepHer = () => save('her', { her: { ...S.her, periods: S.her.periods.map(
 const readHer = o => { Object.assign(S, o, { her: { sees: [], likes: [], ...o.her, periods: o.her.periods.map(p => ({ s: day(p.s), e: p.e ? day(p.e) : null })), due: o.her.due ? day(o.her.due) : null } }); };
 
 /* ---- Fetching ---- */
+/** Whoever has signed out or left meanwhile gets nothing back from a late answer: not on the page and not on the phone. */
+const stillHere = gone => { if (gone !== S.gone) throw new Trouble('gone', 'You’re signed out.'); };
 /** The server hands out at most 1,000 days at once. */
 async function allDays() {
   const all = [];
@@ -102,13 +113,20 @@ async function allDays() {
     from = '&day=lt.' + some[some.length - 1].day;
   }
 }
+/** What is on its way to the server already counts here. */
+const FACTS = { likes: 'likes', shares: 'sees', share_pregnancy: 'shares', paused: 'paused', reminders: 'rem', cycle_length: 'L', period_length: 'P', learns: 'learns' };
+function took(body) {
+  learned = null;
+  for (const [k, v] of Object.entries(body)) if (FACTS[k]) S.her[FACTS[k]] = v; else if (k === 'due_date') S.her.due = v ? day(v) : null; else S[k] = v;
+}
 async function fetchHer() {
-  const turn = S.turn = (S.turn || 0) + 1;
+  const turn = S.turn = (S.turn || 0) + 1, gone = S.gone;
   await empty();
   const now = iso(today()), [p, s, l, x, w, y] = await Promise.all([
     api.hers('profiles?select=name,cycle_length,period_length,cheeky,learns,reminders,theme,due_date,share_pregnancy,shares,paused,likes'), api.hers('periods?select=start_date,end_date&order=start_date'),
     allDays(), api.hers('partners?select=name,last_seen'),
     api.hers('rpc/my_week', { method: 'POST', body: { p_today: now } }), api.hers('consents?select=what,version,given,at&order=id.desc&limit=100')]);
+  stillHere(gone);
   S.consent = Object.fromEntries([...y].reverse().map(({ what, ...c }) => [what, c]));      // the newest of each counts
   if (!p.length || !s.length) { S.half = p[0]?.name; return false; }
   if (turn !== S.turn && S.her) return true; // a later round has newer answers
@@ -116,6 +134,8 @@ async function fetchHer() {
   S.her = { name: f.name, L: f.cycle_length, P: f.period_length, learns: f.learns, rem: f.reminders, due: f.due_date ? day(f.due_date) : null, shares: f.share_pregnancy, sees: f.shares, paused: f.paused, likes: f.likes || [], periods: s.map(x => ({ s: day(x.start_date), e: x.end_date ? day(x.end_date) : null })) };
   S.cheeky = f.cheeky;
   S.theme = f.theme;
+  learned = null;
+  if (S.local) took(S.local);
   S.days = Object.fromEntries(l.map(({ day: d, ...e }) => [d, unrow(e)]).filter(([, e]) => !isEmpty(e)));
   waiting().forEach(apply);                  // written down meanwhile
   S.partner = x[0]?.name || null;
@@ -126,7 +146,9 @@ async function fetchHer() {
   publish();
   return true;
 }
-function takeHim(v) {
+function takeHim(v, on) {
+  S.himDay = on;
+  v = { ...v, symptoms: v.symptoms.filter(k => SYM[k]), mood: MOODS[v.mood] ? v.mood : null };
   // Only what she said herself. An older answer may still hold an estimate, and that is not for him.
   const flirty = v.symptoms.includes('flirty'), mood = v.from_her ? v.mood : null;
   S.him = { name: v.name, mood, look: flirty ? 'flirty' : mood, baby: v.expecting, sym: v.symptoms, ideas: v.ideas || [], sign: [mood, v.from_her, v.symptoms].join() };
@@ -134,10 +156,11 @@ function takeHim(v) {
 }
 /** False: she has removed him. */
 async function fetchHim() {
-  const v = await api.his('partner_view', { p_token: S.token, p_today: iso(today()) });
+  const gone = S.gone, on = iso(today()), v = await api.his('partner_view', { p_token: S.token, p_today: on });
+  stillHere(gone);
   if (!v) return false;
-  takeHim(v);
-  await save('him', { day: iso(today()), view: v });
+  takeHim(v, on);
+  await save('him', { day: on, view: v });
   publish();
   if (v.renew) await renewKey().catch(() => {}); // next time then
   return true;
@@ -145,17 +168,26 @@ async function fetchHim() {
 /** His key gets a successor every month, made on his phone. If the answer gets lost, the old one simply goes on. */
 async function renewKey() {
   const next = [...crypto.getRandomValues(new Uint8Array(32))].map(n => n.toString(16).padStart(2, '0')).join('');
-  if (!await api.his('partner_key', { p_token: S.token, p_new: next })) return;
+  const gone = S.gone;
+  if (!await api.his('partner_key', { p_token: S.token, p_new: next }) || gone !== S.gone) return;
   await save('token', next);
   if (await load('token') === next) S.token = next; else await save('token', S.token);
 }
 /** `stays`: her login ran out, but what she wrote down offline must survive until she is back. */
 async function forget(stays) {
+  // Until the next page is there, the old one still shows, with nothing behind it any more. No button of it may do anything.
+  const was = app.ui.classList.contains('busy');
+  app.ui.classList.add('busy');
+  try { await clear(stays); } finally { if (!was) app.ui.classList.remove('busy'); }
+}
+async function clear(stays) {
+  S.gone = (S.gone || 0) + 1;
   Object.assign(S, { her: null, him: null, days: {}, partner: null, seen: null, consent: null, code: null, week: [], token: null, done: null, half: null, theme: 'mood', cheeky: true });
   if (!stays) S.outbox = [];
   for (const k of ['her', 'him', 'token', 'done', 'asked', ...(stays ? [] : ['lock'])]) await save(k, null);
   if (!stays) await native('queue', { drop: 'all' });
   if (!stays) S.lock = false;
+  learned = told = S.local = null;
   await native('plan', null);
 }
 
@@ -174,7 +206,7 @@ class App extends Tracker {
     if (S.token) {
       const old = await load('him');
       this.be(1);
-      if (old && old.day === iso(today())) { takeHim(old.view); this.go('him'); } else this.go('waiting');
+      if (old && old.day === iso(today())) { takeHim(old.view, old.day); this.go('him'); } else this.go('waiting');
     } else if (api.session) {
       const old = await load('her');
       if (old?.her?.periods) { readHer(old); waiting().forEach(apply); this.go('her'); } else this.go('waiting');
@@ -186,30 +218,36 @@ class App extends Tracker {
   async refresh() {
     if (this.fetching || (!S.token && !api.session)) return;
     this.fetching = true;
+    const gone = S.gone, left = () => gone !== S.gone || this.ui.matches('.busy');       // the page that comes next is already chosen
     try {
       if (S.token) {
         S.done = await load('done');              // he may have marked one on his Watch
         const before = S.him?.sign, was = this.done, shown = this.view === 'him' && this.shownDay === iso(today());
-        if (!await fetchHim()) { await forget(); this.be(0); this.go('welcome'); this.tell('You’re no longer connected', 'Ask her for a new code to come back.'); return; }
+        if (!await fetchHim()) { if (left()) return; await forget(); this.be(0); this.go('welcome'); this.tell('You’re no longer connected', 'Ask her for a new code to come back.'); return; }
         this.done = JSON.stringify(S.done);
         if (!shown || before !== S.him.sign || was !== undefined && was !== this.done && this.view === 'him') {
           if (this.view !== 'settings') this.go('him');
           if (shown && before !== S.him.sign) { this.perform(); }
         }
       } else {
-        const ready = await fetchHer();
+        const before = this.known(), ready = await fetchHer();
         if (this.missing(ready)) { if (['waiting', 'offline', 'her', 'setup'].includes(this.view) && !$('.sheet', this.ui)) this.arrive(ready); return; }
         if (!ready) { if (this.view !== 'setup') this.arrive(ready); return; }
         // Never pull the page away while she is choosing or writing something.
         const calm = !$('.sheet', this.ui) && !/INPUT|TEXTAREA/.test(document.activeElement?.tagName);
         if (this.view === 'waiting' || this.view === 'offline') this.go('her');
-        else if (this.view === 'her' && calm && (this.tab !== 'cycle' || this.day == null || this.shownDay !== iso(today()) || this.day === Math.min(S.her.L, dayNow()))) { if (this.tab === 'cycle') this.day = null; const y = $('.body', this.ui)?.scrollTop || 0; this.go('her'); if (y) $('.body', this.ui).scrollTop = y; }
+        else if (this.view === 'her' && calm && (before !== this.known() || this.shownDay !== iso(today())) && (this.tab !== 'cycle' || this.day == null || this.shownDay !== iso(today()) || this.day === Math.min(S.her.L, dayNow()))) { if (this.tab === 'cycle') this.day = null; const y = $('.body', this.ui)?.scrollTop || 0; this.go('her'); if (y) $('.body', this.ui).scrollTop = y; }
       }
     } catch (e) {
-      if (e.kind === 'signedout') { await forget(true); this.go('login'); this.fail(e.message); }
+      if (left()) return;
+      // He has no login that could run out: whatever a server says to him, only "removed" sends him away.
+      if (e.kind === 'signedout' && !S.token) { await forget(true); this.go('login'); this.fail(e.message); }
       else if (this.view === 'waiting') this.go('offline');
     } finally { this.fetching = false; }
   }
+
+  /** Everything of hers that shows on a page. If it is the same as before, the page is left alone. */
+  known() { return JSON.stringify([S.her, S.days, S.partner, S.seen && ago(S.seen), S.consent, S.cheeky, S.theme, S.code, S.outbox.length]); }
 
   /** Something she has to be asked before anything else? `ready`: she has a profile. */
   missing(ready) { return !agreed('health') ? 'consent' : ready && S.partner && !answered('sharing') ? 'choose' : null; }
@@ -223,10 +261,15 @@ class App extends Tracker {
 
   draw() {
     const v = this.view, legal = '<p class="facts center" style="font-size:.8125rem"><button class="quiet" type="button" data-a="legal" data-v="privacy">Privacy policy</button> · <button class="quiet" type="button" data-a="legal" data-v="terms">Terms</button></p>', gap = '<div class="gap"></div>', back = '<div class="top"><button class="quiet" data-a="back">Back</button></div>', err = '<p class="err" role="alert"></p>';
+    if (['her', 'feel', 'diary'].includes(v) ? !S.her : v === 'him' ? !S.him : v === 'settings' && !S.her && !S.him) return;       // gone a moment ago: the next page is on its way
     this.shownDay = iso(today());
-    learned = null;
     if (v === 'her') return this.her();
-    if (v === 'him') return this.him();
+    if (v === 'him') {
+      if (S.himDay === this.shownDay) return this.him();
+      // What she said yesterday says nothing about today.
+      this.refresh();
+      return this.go('waiting');
+    }
     if (v === 'feel') return this.feel();
     if (v === 'diary') return this.diary();
     if (v === 'settings') return this.settings();
@@ -303,6 +346,7 @@ class App extends Tracker {
     for (const x of this.ui.children) x.inert = !x.matches('.dim');
     this.ui.append(s);
     this.toTitle(s);
+    unzoom();
     return s;
   }
   ask() {
@@ -344,6 +388,7 @@ class App extends Tracker {
     b.addEventListener('contextmenu', e => e.preventDefault());
   }
   finish() {
+    if (!S.him) return;
     S.done = { day: iso(today()), tips: [...(S.done?.day === iso(today()) ? S.done.tips : []), this.mission] };
     this.done = JSON.stringify(S.done);
     save('done', S.done);
@@ -391,7 +436,9 @@ class App extends Tracker {
       publish();
     }
     try { await fetchHer(); return true; } catch (e) {
-      if (e.kind !== 'offline') throw e;
+      // It is safe on this phone. Whatever else went wrong, "try again" would be bad advice.
+      if (e.kind === 'signedout') throw e;
+      if (!(e instanceof Trouble)) console.error(e);
       return !S.outbox.some(x => x.id === c.id);      // it may have arrived although the rest didn't
     }
   }
@@ -408,29 +455,95 @@ class App extends Tracker {
   }
   /** Keeps her answer, with the version of the text she saw. */
   decide(what, given, shares) { return api.hers('rpc/decide', { method: 'POST', body: { p_what: what, p_version: VERSION[what], p_given: given, ...(shares && { p_shares: shares }) } }); }
-  /** Changes one of her settings. */
-  async set(body) { await api.hers('profiles?name=not.is.null', { method: 'PATCH', body, prefer: 'return=minimal' }); await fetchHer(); }
+  /** Changes her settings, one after the other. `make` looks at what is true when its turn comes, so two quick taps don't undo each other. */
+  set(make) {
+    return this.sets = (this.sets ?? Promise.resolve()).catch(() => {}).then(async () => {
+      if (!S.her) return;        // signed out meanwhile
+      const body = typeof make === 'function' ? make() : make;
+      await api.hers('profiles?name=not.is.null', { method: 'PATCH', body, prefer: 'return=minimal' });
+      if (S.her) took(body);
+      await fetchHer().catch(e => { if (e.kind === 'signedout') throw e; });      // it is saved, the rest can wait
+    });
+  }
+  /** The same for a button on a settings page. The page is drawn again after the last one. */
+  put(b, make) {
+    return this.run(b, async () => {
+      const mine = this.set(make);
+      await mine;
+      if (this.sets === mine && this.view === 'settings' && !$('.sheet', this.ui)) this.draw();
+    });
+  }
+  /** For numbers and times that change several times in a row: shown at once, and sent when she has stopped. */
+  soon(body) {
+    if (!S.local || !this.before) this.before = { ...S.her };
+    S.local = { ...S.local, ...body };
+    took(body);
+    clearTimeout(this.soonTimer);
+    this.soonTimer = setTimeout(() => this.flush(), 600);
+  }
+  flush() {
+    const body = S.local, before = this.before;
+    clearTimeout(this.soonTimer);
+    if (!body || !this.before) return;
+    this.before = null;
+    return this.run(document.createElement('i'), async () => {
+      try { await this.set(body); } catch (e) {
+        if (S.her && e.kind !== 'signedout' && S.local === body) { S.her = before; learned = null; S.local = null; if (this.view === 'settings') this.draw(); }
+        throw e;
+      } finally { if (S.local === body) S.local = null; }
+    });
+  }
   typed(name, value) {
-    if (!value) return;
+    if (!value || (!S.her && !S.him)) return;
     if (name === 'his') { S.his.at = value; save('his', S.his); return publish(); }
-    if (name === 'due') { if (expecting()) return this.run(this.ui, () => this.set({ due_date: value }).then(() => this.draw())); this.dueDraft = value; return; }
-    this.run(this.ui, () => this.set({ reminders: { ...S.her.rem, [name]: { ...reminders()[name], at: value } } }));
+    if (name === 'due') {
+      if (!expecting()) { this.dueDraft = value; return; }
+      const left = diff(day(value), today());
+      if (left > -15 && left < 281) return this.soon({ due_date: value });
+      return this.fail('That date doesn’t fit a pregnancy.');
+    }
+    this.soon({ reminders: { ...S.her.rem, [name]: { ...reminders()[name], at: value } } });
   }
 
   /** Runs something that needs the server. The button waits, and trouble is told in plain words. */
   async run(b, job) {
     if (b.classList.contains('busy')) return;
     b.classList.add('busy');
-    try { await job(); } catch (e) {
+    const old = $('.err', this.ui);
+    if (old) old.textContent = '';       // that was the try before
+    const work = job();
+    this.jobs.add(work);
+    try { await work; } catch (e) {
       if (!(e instanceof Trouble)) console.error(e);
-      if (e.kind === 'signedout') { await forget(true); this.go('login'); }
+      if (e.kind === 'signedout' && !S.token) { await forget(true); this.go('login'); }
       this.fail(e instanceof Trouble ? e.message : 'Something went wrong. Please try again.');
-    } finally { b.classList.remove('busy'); }
+    } finally { b.classList.remove('busy'); this.jobs.delete(work); }
+  }
+  jobs = new Set();
+  /** Signing in, joining: the rest of the page waits too. Otherwise she could go back and start something else, and in the end be signed in and connected at once. */
+  alone(b, job) { return this.run(b, () => this.run(this.ui, job)); }
+  /** Signing out, deleting, leaving: nothing else may happen meanwhile, and what was still on its way is let through first. */
+  goodbye(b, job) {
+    const others = [...this.jobs];
+    clearTimeout(this.soonTimer);
+    return this.alone(b, async () => { await Promise.allSettled(others); await job(); });
+  }
+  /** She has just signed in. */
+  enter(first) { return this.reach(async () => this.arrive(await fetchHer(), first)); }
+  /** The door is open, only the connection failed on the way in. Then "Try again" goes on from there, and not back to the beginning: a code, for example, works once. */
+  async reach(job) {
+    try { await job(); } catch (e) {
+      if (e.kind === 'signedout' && !S.token) throw e;
+      if (!(e instanceof Trouble)) console.error(e);
+      this.go('offline');
+      native('askNotifications').catch(() => {});
+    }
   }
   async inside(first) { this.day = null; this.tab = 'cycle'; this.go('her'); if (first) native('askNotifications'); }
 
   act(a, v, b) {
     const u = this.ui, value = n => $(`input[name=${n}]`, u)?.value.trim() || '', post = 'resolution=merge-duplicates,return=minimal';
+    if (u.matches('.busy')) return;        // she is just leaving
     switch (a) {
       case 'signup': case 'login': return this.go(a);
       case 'legal': return this.legal(v);
@@ -438,13 +551,13 @@ class App extends Tracker {
       case 'send-reset': {
         const email = value('email');
         if (!/^\S+@\S+\.\S+$/.test(email)) return this.fail('That email address doesn’t look right.');
-        return this.run(b, async () => { this.email = email; await api.forgot(email); this.go('reset'); });
+        return this.alone(b, async () => { this.email = email; await api.forgot(email); this.go('reset'); });
       }
       case 'reset': {
         const code = value('code').replace(/\D/g, ''), password = $('input[name=password]', u).value;
         if (code.length < 6) return this.fail('That code looks too short.');
         if (password.length < 8) return this.fail('Choose a longer password, at least 8 characters.');
-        return this.run(b, async () => { await api.reset(this.email, code, password); this.arrive(await fetchHer(), true); });
+        return this.alone(b, async () => { await api.reset(this.email, code, password); await this.enter(true); });
       }
       // What she agrees to
       case 'yes-to': this.yes[v] = !this.yes[v]; return b.setAttribute('aria-checked', this.yes[v]);
@@ -465,9 +578,9 @@ class App extends Tracker {
         if (!S.partner) { this.tab = 'partner'; return this.go('her'); }
         return this.run(b, async () => { await this.decide('sharing', false); await fetchHer(); this.tab = 'partner'; this.go('her'); });
       case 'sharing': this.page = 'sharing'; return this.go('settings');
-      case 'pause': return this.run(b, async () => { await this.set({ paused: !S.her.paused }); this.draw(); });
-      case 'like': return this.run(b, async () => { await this.set({ likes: S.her.likes.includes(v) ? S.her.likes.filter(k => k !== v) : [...S.her.likes, v] }); this.draw(); });
-      case 'see': return this.run(b, async () => { await this.set(v === 'pregnancy' ? { share_pregnancy: !S.her.shares } : { shares: S.her.sees.includes(v) ? S.her.sees.filter(k => k !== v) : [...S.her.sees, v] }); this.draw(); });
+      case 'pause': return this.put(b, () => ({ paused: !S.her.paused }));
+      case 'like': return this.put(b, () => ({ likes: S.her.likes.includes(v) ? S.her.likes.filter(k => k !== v) : [...S.her.likes, v] }));
+      case 'see': return this.put(b, () => v === 'pregnancy' ? { share_pregnancy: !S.her.shares } : { shares: S.her.sees.includes(v) ? S.her.sees.filter(k => k !== v) : [...S.her.sees, v] });
       case 'join': this.be(1); return this.go('join');
       case 'back': this.be(0); return this.go('welcome');
       case 'again': this.go('waiting'); return this.refresh();
@@ -476,16 +589,16 @@ class App extends Tracker {
         if (!name) return this.fail('What should Yules call you?');
         if (!/^\S+@\S+\.\S+$/.test(email)) return this.fail('That email address doesn’t look right.');
         if (password.length < 8) return this.fail('Choose a longer password, at least 8 characters.');
-        return this.run(b, async () => {
+        return this.alone(b, async () => {
           this.name = name;
-          if (await api.signUp(email, password)) this.arrive(await fetchHer());
+          if (await api.signUp(email, password)) await this.enter();
           else { this.go('login'); $('input[name=email]', u).value = email; $('.err', u).textContent = 'Check your email, open the link, then sign in here.'; }
         });
       }
       case 'enter':
-        return this.run(b, async () => {
+        return this.alone(b, async () => {
           await api.signIn(value('email'), $('input[name=password]', u).value);
-          this.arrive(await fetchHer(), true);
+          await this.enter(true);
         });
       case 'first': { const n = plus(this.first, +v); if (n <= today() && diff(today(), n) < 60) this.first = n; const typed = value('name'); this.draw(); const i = $('input[name=name]', u); if (i) i.value = typed; return; }
       case 'plant': {
@@ -502,15 +615,17 @@ class App extends Tracker {
         const code = $('.code', u).value, name = value('name');
         if (!name) return this.fail('What should she call you?');
         if (code.length < 11) return this.fail('That code looks too short.');
-        return this.run(b, async () => {
-          const token = await api.his('redeem_invite', { p_code: code, p_name: name });
-          if (!token) return this.fail('That code doesn’t open anything. Ask her for a new one.');
+        return this.alone(b, async () => {
+          const token = await api.his('redeem_invite', { p_code: code, p_name: name }), no = 'That code doesn’t open anything. Ask her for a new one.';
+          if (!token) return this.fail(no);
           S.token = token;
           await save('token', token);
-          await fetchHim();
-          this.kv += 9;
-          this.go('him');
-                    native('askNotifications');
+          await this.reach(async () => {
+            if (!await fetchHim()) { await forget(); return this.fail(no); }
+            this.kv += 9;
+            this.go('him');
+            native('askNotifications').catch(() => {});
+          });
         });
       }
       case 'tab': this.tab = v; if (v === 'cycle') this.day = null; if (v === 'calendar') this.month = this.picked = null; this.go('her'); if (v === 'partner') this.refresh(); return;
@@ -568,27 +683,27 @@ class App extends Tracker {
       case 'done': return this.go(S.him ? 'him' : 'her');
       case 'page': this.page = v || null; return this.draw();
       case 'sure': return this.sure();
-      case 'theme': return this.run(b, async () => { await this.set({ theme: v }); this.draw(); });
+      case 'theme': return this.put(b, { theme: v });
       case 'guess': S.guess = S.guess === false; save('guess', S.guess); return this.draw();
       case 'units': S.units = imperial() ? null : 'imperial'; save('units', S.units); return this.draw();
-      case 'remind': return this.run(b, async () => { const r = reminders()[v]; await this.set({ reminders: { ...S.her.rem, [v]: { ...r, on: !r.on } } }); if (!r.on) native('askNotifications'); this.draw(); });
-      case 'ahead': return this.run(b, async () => { const r = reminders().period; await this.set({ reminders: { ...S.her.rem, period: { ...r, days: Math.max(0, Math.min(7, r.days + +v)) } } }); this.draw(); });
-      case 'learns': return this.run(b, async () => { await api.hers('profiles?name=not.is.null', { method: 'PATCH', body: { learns: !S.her.learns }, prefer: 'return=minimal' }); if (!S.her.learns) await api.hers('rpc/record_period', { method: 'POST', body: { p_start: iso(newest()) } }); await fetchHer(); this.draw(); });
-      case 'length': { const f = b.dataset.f, n = S.her[f] + +v; if (f === 'L' ? n < 20 || n > 90 : n < 1 || n > 14) return; return this.run(b, async () => { await this.set({ learns: false, [f === 'L' ? 'cycle_length' : 'period_length']: n }); this.draw(); }); }
+      case 'remind': return this.put(b, () => { const r = reminders()[v]; if (!r.on) native('askNotifications').catch(() => {}); return { reminders: { ...S.her.rem, [v]: { ...r, on: !r.on } } }; });
+      case 'ahead': { const r = reminders().period; this.soon({ reminders: { ...S.her.rem, period: { ...r, days: Math.max(0, Math.min(7, r.days + +v)) } } }); return this.draw(); }
+      case 'learns': return this.run(b, async () => { await api.hers('profiles?name=not.is.null', { method: 'PATCH', body: { learns: !S.her.learns }, prefer: 'return=minimal' }); if (S.her && !S.her.learns) await api.hers('rpc/record_period', { method: 'POST', body: { p_start: iso(newest()) } }); await fetchHer(); this.draw(); });
+      case 'length': { const f = b.dataset.f, n = S.her[f] + +v; if (f === 'L' ? n < 20 || n > 90 : n < 1 || n > 14) return; this.soon({ learns: false, [f === 'L' ? 'cycle_length' : 'period_length']: n }); return this.draw(); }
       case 'start-baby': {
         const d = day($('input[name=due]', u).value || 'x'), left = diff(d, today());
         if (!(left > -15 && left < 281)) return this.fail('That date doesn’t fit a pregnancy.');
         return this.run(b, async () => { await this.set({ due_date: iso(d), share_pregnancy: false }); this.dueDraft = null; this.tab = 'cycle'; this.go('her'); this.kv += 8; });
       }
       case 'end-baby': return this.run(b, async () => { await this.set({ due_date: null, share_pregnancy: false }); S.asked = iso(today()); save('asked', S.asked); this.page = null; this.tab = 'cycle'; this.day = null; this.go('her'); });
-      case 'share-baby': return this.run(b, async () => { await this.set({ share_pregnancy: !S.her.shares }); this.draw(); });
+      case 'share-baby': return this.put(b, () => ({ share_pregnancy: !S.her.shares }));
       case 'his-morning': S.his.on = !S.his.on; save('his', S.his); publish(); return this.draw();
       case 'lock':
         return this.run(b, async () => {
           if (!S.lock && !await native('canLock')) return this.tell('No screen lock', 'Set up a PIN, fingerprint or face on this phone first.');
           S.lock = !S.lock; await save('lock', S.lock); native('lock', S.lock); this.draw();
         });
-      case 'export': return this.run(b, async () => { await fetchHer().catch(() => {}); await native('export', { name: `Yules-${iso(today())}.csv`, text: this.table() }); });
+      case 'export': return this.run(b, async () => { await fetchHer().catch(() => {}); if (S.her) await native('export', { name: `Yules-${iso(today())}.csv`, text: this.table() }); });
       case 'cheeky':
         return this.run(b, async () => { await api.hers('profiles?name=not.is.null', { method: 'PATCH', body: { cheeky: !S.cheeky }, prefer: 'return=minimal' }); await fetchHer(); b.setAttribute('aria-checked', S.cheeky); });
       case 'code':
@@ -598,16 +713,17 @@ class App extends Tracker {
       case 'remove':
         return this.run(b, async () => { await api.hers('partners?name=not.is.null', { method: 'DELETE' }); S.partner = null; S.code = null; S.consent = { ...S.consent, sharing: null }; this.draw(); fetchHer().catch(() => {}); });
       case 'poke': return this.perform();
-      case 'undone': S.done.tips = S.done.tips.filter(t => t !== this.mission); save('done', S.done); return this.him();
+      case 'undone': S.done = { day: iso(today()), tips: (S.done?.tips || []).filter(t => t !== this.mission) }; this.done = JSON.stringify(S.done); save('done', S.done); return this.him();
       case 'tip': this.ti++; return this.him();
-      case 'shut': $('.dim', u)?.remove(); $('.sheet', u)?.remove(); for (const x of u.children) x.inert = false; return;
+      case 'shut': for (const x of u.querySelectorAll('.dim,.sheet')) x.remove(); for (const x of u.children) x.inert = false; return this.view === 'settings' ? this.draw() : undefined;
       case 'quiet': S.quiet = S.quiet === false; save('quiet', S.quiet); b.setAttribute('aria-checked', S.quiet); return void publish();
       case 'leave':
-        return this.run(b, async () => { await api.his('partner_leave', { p_token: S.token }); await forget(); this.be(0); this.go('welcome'); });
+        return this.goodbye(b, async () => { await api.his('partner_leave', { p_token: S.token }); await forget(); this.be(0); this.go('welcome'); });
       case 'delete':
-        return this.run(b, async () => { await api.hers('rpc/delete_account', { method: 'POST', body: {} }); await api.keep(null); await forget(); this.name = this.first = null; this.go('welcome'); });
+        return this.goodbye(b, async () => { await api.hers('rpc/delete_account', { method: 'POST', body: {} }); await api.keep(null); await forget(); this.name = this.first = null; this.go('welcome'); });
       case 'out': case 'out-anyway':
-        return this.run(b, async () => {
+        return this.goodbye(b, async () => {
+          if (S.local) await this.set(S.local).catch(() => {});
           if (S.outbox.length) await empty().catch(() => {});
           if (S.outbox.length && a === 'out') return this.sure({ title: 'Sign out now?', text: `${entries(S.outbox.length)} on this phone ${S.outbox.length === 1 ? 'hasn’t' : 'haven’t'} reached your account yet. Signing out deletes ${S.outbox.length === 1 ? 'it' : 'them'}.`, action: 'out-anyway', yes: 'Sign out and delete', no: 'Stay' });
           await api.signOut(); await forget(); this.name = this.first = null; this.go('welcome');
@@ -622,21 +738,35 @@ class App extends Tracker {
 
 /* ---- Go ---- */
 const app = new App(0);
+/** She is writing: the field stays in view, and the button that comes after it too, if there is room for both above the keyboard. */
+const reveal = () => {
+  const field = document.activeElement, next = $('.body .pill.main', app.ui);
+  if (!field?.matches('input,textarea,select')) return;
+  next?.scrollIntoView({ block: 'nearest' });
+  field.scrollIntoView({ block: next ? 'nearest' : 'center' });
+};
 const fit = () => {
   // The keyboard makes the page shorter instead of covering the fields.
-  const v = window.visualViewport, typing = /INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName);
-  if (v?.scale > 1.01) return;       // two fingers: a closer look, not a smaller page
-  if (v) { $('#desk').style.height = v.height + 'px'; scrollTo(0, 0); }
-  if (!app.view) return;
-  if (typing) { app.stage(); document.activeElement.scrollIntoView({ block: 'center' }); }
-  else if (app.view === 'her' && app.tab === 'cycle' && !expecting() && S.her) { app.cyc(); app.stage(); }
-  else app.stage();
+  const v = window.visualViewport;
+  if (!v || v.scale > 1.01) return;       // two fingers: a closer look, not a smaller page
+  $('#desk').style.height = v.height + 'px';
+  scrollTo(0, 0);
 };
 (window.visualViewport || window).addEventListener('resize', fit);
+/** The page has another size: turned, or shorter because of the keyboard. An iPhone says so before it has finished turning, so what counts is the page itself. */
+new ResizeObserver(() => {
+  if (!app.view) return;
+  const typing = /INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName);
+  if (!typing && app.view === 'her' && app.tab === 'cycle' && !expecting() && S.her && $('.curve', app.ui)) app.cyc();
+  app.stage();
+  if (typing) reveal();
+}).observe(app.el);
+// From one field to the next the keyboard stays, so nothing changes its size.
+app.ui.addEventListener('focusin', e => { if ($('.body .pill.main', app.ui) && e.target.matches('input')) reveal(); });
 document.fonts?.ready.then(() => app.view && app.stage());
-native('insets').then(i => i && inset(i.top, i.bottom)).catch(() => {});
-/** Android tells how much of the screen its bars cover. */
-function inset(top, bottom) { const s = document.documentElement.style; s.setProperty('--top', top + 'px'); s.setProperty('--bottom', bottom + 'px'); if (app.view) app.stage(); }
+native('insets').then(i => i && inset(i.top, i.bottom, i.left, i.right)).catch(() => {});
+/** Android tells how much of the screen its bars and the camera cover. On its side, that can be on the left or right too. */
+function inset(top, bottom, left = 0, right = 0) { for (const [k, v] of Object.entries({ top, bottom, left, right })) document.documentElement.style.setProperty('--' + k, v + 'px'); if (app.view) app.stage(); }
 
 /* Nobody is looking: the app is covered, or nothing was touched for a minute. Then nothing is drawn at all, and the battery rests. */
 let last = 0, saved = 0, isDrawing = false, seen = 0;
@@ -649,16 +779,18 @@ window.back = () => {
 const isIdle = now => document.hidden || now - seen > (calm ? 3000 : 60000);
 function wake() {
   seen = performance.now();
+  app.el.classList.remove('rests');
   if (!isDrawing && !document.hidden) { isDrawing = true; requestAnimationFrame(loop); }
 }
 for (const e of ['pointerdown', 'pointermove', 'keydown', 'scroll', 'resize', 'focus']) window.addEventListener(e, wake, { capture: true, passive: true });
 document.addEventListener('keydown', e => { if (e.key === 'Escape') $('.dim', app.ui)?.click(); });
 function loop(ms) {
-  if (isIdle(performance.now())) { isDrawing = false; return; }
+  if (isIdle(performance.now())) { isDrawing = false; app.el.classList.add('rests'); return; }
   const t = ms / 1000, real = Math.min(.2, t - last || .016);
   last = t;
   saved += real;
-  if (!window.still && (!app.restful || saved > .03)) { app.frame(t, Math.min(.05, saved), real); saved = 0; }
+  // More than about 60 a second only costs battery.
+  if (!window.still && saved > (app.restful ? .03 : .0105)) { app.frame(t, Math.min(.05, saved), real); saved = 0; }
   requestAnimationFrame(loop);
 }
 wake();
@@ -682,9 +814,18 @@ DUSK.addEventListener('change', () => suit(phone));
 suit(phone);
 native('looks').then(x => x && window.looks(x)).catch(() => {});
 /** Called when the app comes back to the front, and every 20 seconds while he is looking, she is waiting for him, or something is waiting to be sent. */
-const awake = () => { if (document.hidden) return; wake(); if (app.shownDay && app.shownDay !== iso(today())) { app.day = null; if (app.view === 'her') app.draw(); } app.refresh(); };
-document.addEventListener('visibilitychange', awake);
+const awake = () => { if (document.hidden) return; wake(); told = null; newDay(); app.refresh(); };
+/** Midnight has passed since the page was drawn. */
+function newDay() {
+  if (!app.shownDay || app.shownDay === iso(today())) return;
+  app.day = null;
+  if (app.view === 'feel') { app.f = null; app.go('her'); }       // yesterday's answer isn't today's
+  else if (['her', 'him', 'settings'].includes(app.view) && !$('.sheet', app.ui) && !/INPUT|TEXTAREA/.test(document.activeElement?.tagName)) app.draw();
+}
+document.addEventListener('visibilitychange', () => { document.hidden ? app.flush() : awake(); });
 window.addEventListener('online', awake);
-setInterval(() => { if (!document.hidden && (S.token || S.code || (waiting().length && Date.now() >= again.at))) awake(); }, 20000);
+// Looking for news by itself doesn't count as a touch: Pip may fall asleep meanwhile.
+setInterval(() => { if (document.hidden) return; newDay(); if (S.token || S.code || (waiting().length && Date.now() >= again.at)) app.refresh(); }, 20000);
 app.go('waiting');
-app.start().catch(e => { console.error(e); app.go('welcome'); });
+// Whoever has a login or a key is never sent back to the beginning.
+app.start().catch(e => { console.error(e); app.go(api.session || S.token ? 'offline' : 'welcome'); });

@@ -1,6 +1,6 @@
 {
   "private": true,
   "type": "module",
-  "scripts": { "test": "node screens.mjs" },
+  "scripts": { "test": "node screens.mjs", "taps": "node monkey.mjs", "life": "node life.mjs" },
   "dependencies": { "axe-core": "4.10.3", "playwright-core": "1.56.1" }
 }

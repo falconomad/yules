@@ -30,9 +30,12 @@ A cycle app for couples. She enters one date and Pip acts out the mood of every 
 ## Run the checks
 - `tests/db/run.sh` builds the database from the migrations in a throwaway Postgres (15 or newer) and tests it, also with 1,000 rounds of bad connection on two phones. It needs Node, and never touches the live project.
 - `node --test tests/web/*.test.mjs` tests the page.
-- `tests/ios/run.sh` tests the waiting list of the iPhone app. It needs Swift, but no iPhone.
+- `tests/ios/run.sh` tests the waiting list and the privacy lock of the iPhone app. It needs Swift, but no iPhone.
 - `gradle :app:testDebugUnitTest :app:assembleDebug` with Gradle 8.13 tests the waiting list, the notification and the widget of the Android app, and builds it. The project has no `gradlew`.
 - `cd tests/screens && npm ci && npm test` opens every page in Chrome, by day and in the evening, with normal, large and twice as large letters. It fails on weak contrast, anything cut off or too small to tap, and mistakes for screen readers. With `YULES_PICTURES=folder` it saves a picture of each.
+- `npm run life` in the same folder tests quick taps, midnight and being left alone.
+- `npm run taps` in the same folder taps around at random, for her and for him, over a bad connection. It fails on any error, odd words, a page without a way out, and lost entries. `node monkey.mjs 60 400` is a long round.
+- `tests/phones` does the same with the real apps on simulated phones at GitHub, with an invented server. It can't run on your own machine, because it takes the live address out of the code first.
 - GitHub also builds the iPhone app, but only when a pull request changes something that app uses, because Macs there are slow to get.
 
 ## How it fits together
@@ -105,8 +108,8 @@ select cron.schedule('good-morning', '*/15 * * * *', $$
     headers := jsonb_build_object('x-morning-key', (select decrypted_secret from vault.decrypted_secrets where name = 'morning_key'))) $$);
 ```
 
-## Put `consent_and_sharing`, `no_estimates_on_the_server` and `his_daily_experience` live
-Do this, in this order, right before the new app is installed on her phone, not earlier. From then on he gets only neutral ideas until she has agreed in the new app, and the old app can't ask her. The new app doesn't work without them.
+## Put `consent_and_sharing`, `no_estimates_on_the_server`, `his_daily_experience` and `same_moment` live
+Do this, in this order, right before the new app is installed on her phone, not earlier. From then on he gets only neutral ideas until she has agreed in the new app, and the old app can't ask her. The new app doesn't work without the first three. `same_moment` fixes a rare mistake and may also go live earlier, on its own.
 
 ## Turn on the forgotten password
 Yules asks for a code, but Supabase only sends a link by default.

@@ -1,5 +1,5 @@
 @font-face{font-family:Nunito;src:url(nunito.woff2) format('woff2');font-weight:200 1000}
-:root{--safe-t:max(env(safe-area-inset-top),var(--top,0px));--safe-b:max(env(safe-area-inset-bottom),var(--bottom,0px))}
+:root{--safe-t:max(env(safe-area-inset-top),var(--top,0px));--safe-b:max(env(safe-area-inset-bottom),var(--bottom,0px));--safe-l:max(env(safe-area-inset-left),var(--left,0px));--safe-r:max(env(safe-area-inset-right),var(--right,0px))}
 html{-webkit-text-size-adjust:100%;font-size:calc(16px*var(--z,1));overscroll-behavior:none}
 :root{color-scheme:light;--card:#fff;--paper:#fffdfb;--text:#33121d;--fertile:#e7dcff;--ovulation:#c9b2ff;--round:ui-rounded,"SF Pro Rounded",Nunito,system-ui,sans-serif}
 *{box-sizing:border-box;min-width:0;-webkit-tap-highlight-color:transparent}
@@ -103,10 +103,10 @@ textarea{display:block;width:100%;min-height:88px;border:0;border-radius:18px;ba
 
 /* Wide: tablets, open foldables, a phone on its side. The character stands on the left, the page on the right. */
 @media(orientation:landscape),(min-width:700px){
-.ui{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.1fr);grid-template-rows:auto auto minmax(0,1fr) auto;column-gap:28px;padding-left:max(28px,env(safe-area-inset-left));padding-right:max(28px,env(safe-area-inset-right));max-width:1180px;margin:auto}
+.ui{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.1fr);grid-template-rows:auto auto minmax(0,1fr) auto;column-gap:28px;padding-left:max(28px,var(--safe-l));padding-right:max(28px,var(--safe-r));max-width:1180px;margin:auto}
 .top{grid-column:1/3;grid-row:1}.gap,.gap.small{grid-column:1;grid-row:2/5;min-height:0;height:100%}.ui>.bubble{grid-column:2;grid-row:2;margin-bottom:12px}.bubble::after{left:-9px;top:50%;bottom:auto;translate:0 -50%;z-index:-1}.ui>.bubble{isolation:isolate;background:none}.ui>.bubble::before{content:"";position:absolute;inset:0;background:var(--card);border-radius:inherit;z-index:-1}
 .body,.body.long{grid-column:2;grid-row:3;align-self:center;max-height:100%}.body.long{align-self:stretch}.ui>.tabs,.ui>.foot{grid-column:2;grid-row:4}
-.sheet,.banner{left:auto;right:28px;width:min(440px,calc(100% - 56px))}}
+.sheet,.banner{left:auto;right:max(28px,var(--safe-r));width:min(440px,calc(100% - 28px - max(28px,var(--safe-r))))}}
 @media(orientation:landscape) and (max-height:480px){.tabs button{font-size:.8125rem!important}.bubble{font-size:1.0625rem;padding:8px 16px}.ui>.bubble{margin:0 0 8px!important}.mission{padding:8px 12px 8px}.mission p{font-size:.9375rem;margin-bottom:8px}.hold{height:44px}.word{font-size:2.875rem}.curve{height:54px}.ui{padding-top:calc(var(--safe-t) + 2px);padding-bottom:calc(var(--safe-b) + 6px)}.tabs{margin-top:4px}.tabs button{height:42px}.d{height:38px}h1{font-size:1.5rem}}
 .sheet.text{text-align:left;max-height:82%;display:flex;flex-direction:column}.sheet.text>div{overflow:hidden auto;overscroll-behavior:contain;margin-bottom:8px}.sheet.text h2{font-size:1rem;margin:12px 0 2px}.sheet.text p{font-size:.9375rem;font-weight:500}
 
@@ -125,3 +125,7 @@ textarea{display:block;width:100%;min-height:88px;border:0;border-radius:18px;ba
 .night .sheet{--acc:#ff9dbf;--on:#4a0826;--glass:#4b2f41;box-shadow:0 12px 40px #0009}.night .dim{background:#0009}.night [aria-checked=true] .sw::after{background:var(--on)}.night [aria-checked=false] .sw{background:#ffffff38}
 .night .d.fertile span{color:#efe6ff}.night .d.ovulation span{color:#2a1248}
 [tabindex="-1"]{outline:none}
+
+/* Nobody has touched anything for a minute: the letters rest too. */
+.rests *{animation-play-state:paused!important}
+@media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}

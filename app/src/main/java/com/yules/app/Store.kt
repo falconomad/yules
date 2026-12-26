@@ -13,8 +13,17 @@ import java.util.Locale
 object Store {
     private fun prefs(context: Context) = context.getSharedPreferences("yules", Context.MODE_PRIVATE)
     fun read(context: Context, key: String): String? = prefs(context).getString(key, null)
-    fun write(context: Context, key: String, json: String?) {
-        prefs(context).edit().apply { if (json == null) remove(key) else putString(key, json) }.commit()
+    /** `isSure`: waits until it is really on the disk. That takes a moment, so only for what must never get lost: a login and a key. */
+    fun write(context: Context, key: String, json: String?, isSure: Boolean = key == "session" || key == "token") {
+        val edit = prefs(context).edit().apply { if (json == null) remove(key) else putString(key, json) }
+        if (isSure) edit.commit() else edit.apply()
+    }
+
+    /** Changes the plan in one step. The page, the widget and the look for news all do this, sometimes at the same time. `how` gets null if there is none, and null deletes it. */
+    @Synchronized
+    fun change(context: Context, how: (Plan?) -> JSONObject?): Plan? {
+        write(context, "plan", how(plan(context))?.toString())
+        return plan(context)
     }
 
     fun plan(context: Context): Plan? = read(context, "plan")?.let { runCatching { Plan(JSONObject(it)) }.getOrNull() }
@@ -89,8 +98,8 @@ object Server {
         val old = Store.plan(context)?.takeIf { it.isHis } ?: return false
         val token = token(context) ?: return false
         val answer = call("partner_view", JSONObject().put("p_token", token).put("p_today", Plan.key())) ?: return false
-        if (answer.trim() == "null") { // she has removed him
-            Store.write(context, "plan", null)
+        if (answer.trim() == "null") { // she has removed him. Or he has a new key since, and then the next look will tell
+            Store.change(context) { now -> now?.takeUnless { token(context) == token }?.json }
             return false
         }
         return runCatching {
@@ -102,13 +111,15 @@ object Server {
             view.optJSONArray("ideas")?.optString(0)?.ifEmpty { null }?.let { week.optJSONObject(0)?.put("idea", it) }
             // The same text as `sign` in screens.js.
             val sign = listOf(mood ?: "", view.getBoolean("from_her").toString(), symptoms.joinToString(",")).joinToString(",")
-            Store.write(context, "plan", old.json.put("name", view.getString("name")).put("days", week).put("sign", sign).toString())
+            // He may have changed a setting or left while the answer was on its way.
+            val name = view.getString("name")
+            Store.change(context) { now -> now?.takeIf { it.isHis }?.json?.put("name", name)?.put("days", week)?.put("sign", sign) ?: now?.json }
             view.getBoolean("from_her") && (sign != old.sign || old.days.firstOrNull()?.day != Plan.key())
         }.getOrDefault(false)
     }
 
     /** His long key, once he has joined. */
-    fun token(context: Context): String? = Store.read(context, "token")?.let { JSONTokener(it).nextValue() as? String }
+    fun token(context: Context): String? = Store.read(context, "token")?.let { runCatching { JSONTokener(it).nextValue() as? String }.getOrNull() }
 
     /** Tells the server where this phone can be reached at once. */
     fun register(token: String, push: String, hidden: Boolean, zone: String, morning: Int?) =

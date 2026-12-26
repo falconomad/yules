@@ -194,6 +194,22 @@ class OneTapTest {
         assertNotNull(phone.getSystemService(AlarmManager::class.java))
     }
 
+    @Test fun twoRemindersAtTheSameMinute() {
+        plan { put("extra", JSONArray().put(JSONObject().put("day", Plan.key()).put("hour", 10).put("minute", 0).put("text", "One.")).put(JSONObject().put("day", Plan.key()).put("hour", 10).put("minute", 0).put("text", "Two."))) }
+        val plan = Store.plan(phone)!!
+        plan.extra.forEach { Courier.show(phone, plan, it) }
+        assertEquals("both are shown", 2, notes.size())
+        plan.extra.forEach { Courier.show(phone, plan, it) }
+        assertEquals("and don't pile up", 2, notes.size())
+    }
+
+    @Test fun theWidgetForgetsYesterday() {
+        Courier.arrange(phone)
+        val alarms = shadowOf(phone.getSystemService(AlarmManager::class.java)).scheduledAlarms
+        val midnight = Plan.Line(Plan.key(1), 0, 0, null, null).time
+        assertTrue("nobody redraws it at midnight", alarms.any { it.triggerAtMs in midnight..midnight + 5_000 && it.type == AlarmManager.RTC })
+    }
+
     @Test fun hisWidgetShowsTheIdea() {
         plan { put("role", "him"); getJSONArray("days").getJSONObject(0).put("idea", "Bring her some tea.") }
         assertEquals("Bring her some tea.", widget(360, 170).findViewById<TextView>(R.id.text).text)

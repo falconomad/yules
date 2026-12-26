@@ -25,6 +25,8 @@ do $$ declare id uuid := pg_temp.couple(40); c jsonb; l public.day_logs; now_ bi
   perform pg_temp.ok((select note from public.day_logs where user_id = id) = 'after', 'a wrong clock wins');
   perform pg_temp.send(id, jsonb_build_array(pg_temp.log('{"note":"far ahead"}', pg_temp.ms() + 999999999), pg_temp.log('{"note":"last"}', pg_temp.ms() + 999999999)));
   perform pg_temp.ok((select note from public.day_logs where user_id = id) = 'last', 'the order within one phone is lost');
+  perform pg_temp.send(id, (select jsonb_agg(pg_temp.log(jsonb_build_object('note', 'word ' || n), pg_temp.ms() + 999999999) order by n) from generate_series(1, 150) n));
+  perform pg_temp.ok((select note from public.day_logs where user_id = id) = 'word 150', 'of many changes at the same moment the last one is lost');
   -- A clock two days behind doesn't make her newest words lose.
   perform pg_temp.send(id, jsonb_build_array(pg_temp.log('{"note":"clock behind"}', pg_temp.ms() - 172800000)), pg_temp.ms() - 172800000);
   perform pg_temp.ok((select note from public.day_logs where user_id = id) = 'clock behind', 'a slow clock loses her words');

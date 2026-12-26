@@ -60,20 +60,22 @@ object CheckIn {
 
     /** She can no longer take it back: "Undo" goes away. */
     fun settle(context: Context) {
-        val plan = Store.plan(context)?.takeIf { it.held > 0 && !it.canUndo } ?: return
-        Store.write(context, "plan", plan.json.apply { remove("held") }.toString())
+        Store.plan(context)?.takeIf { it.held > 0 && !it.canUndo } ?: return
+        Store.change(context) { it?.json?.apply { if (!it.canUndo) remove("held") } }
         Courier.unsay(context)
         MoodWidget.redraw(context)
     }
 
     /** Pip changes in the widget, and today's question goes away or comes back. */
     private fun wear(context: Context, mood: String?, until: Long?) {
-        val json = Store.plan(context)?.json ?: return
-        val days = json.optJSONArray("days") ?: JSONArray().also { json.put("days", it) }
-        val today = (0 until days.length()).map { days.getJSONObject(it) }.firstOrNull { it.getString("day") == Plan.key() } ?: JSONObject().put("day", Plan.key()).also { days.put(it) }
-        today.put("mood", mood ?: JSONObject.NULL)
-        if (until == null) json.remove("held") else json.put("held", until)
-        Store.write(context, "plan", json.toString())
+        Store.change(context) { plan ->
+            val json = plan?.json ?: return@change null
+            val days = json.optJSONArray("days") ?: JSONArray().also { json.put("days", it) }
+            val today = (0 until days.length()).map { days.getJSONObject(it) }.firstOrNull { it.getString("day") == Plan.key() } ?: JSONObject().put("day", Plan.key()).also { days.put(it) }
+            today.put("mood", mood ?: JSONObject.NULL)
+            if (until == null) json.remove("held") else json.put("held", until)
+            json
+        }
         Courier.arrange(context)
     }
 }

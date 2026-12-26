@@ -22,8 +22,13 @@ enum Courier {
         if tellsHim, let plan = change.new { await News.tellHim(plan, after: change.old) }
     }
 
+    @MainActor private static var turn = 0
+
     /// Replaces everything that was planned before.
+    @MainActor
     static func schedule(_ plan: Plan?) async {
+        turn += 1
+        let mine = turn
         WatchLink.update()
         let center = UNUserNotificationCenter.current()
         center.removeAllPendingNotificationRequests()
@@ -34,19 +39,21 @@ enum Courier {
         }
         // Once she has said how she is, nobody asks again that day.
         if !plan.isHis, let today = plan.today, today.mood != nil { center.removeDeliveredNotifications(withIdentifiers: ["day-" + today.day]) }
-        for day in plan.days where plan.morning != false && (plan.isHis || plan.quick == nil || day.mood == nil) {
+        // While iOS takes one after the other, a newer plan may come. Then this one stops, or it would bring back what the newer one has removed.
+        for day in plan.days where mine == turn && plan.morning != false && (plan.isHis || plan.quick == nil || day.mood == nil) {
             if let text = day.text { await News.add("day-" + day.day, text: text, mood: day.mood, plan: plan, asks: plan.asks(day), trigger: trigger(day.day, plan.hour, plan.minute ?? 0)) }
         }
-        for extra in plan.extra {
+        for extra in plan.extra where mine == turn {
             await News.add("due-\(extra.day)-\(extra.hour)-\(extra.text.count)", text: extra.text, mood: nil, plan: plan, trigger: trigger(extra.day, extra.hour, extra.minute ?? 0))
         }
-        for one in plan.daily ?? [] {
+        for one in plan.daily ?? [] where mine == turn {
             await News.add("daily-" + one.id, text: one.text, mood: nil, plan: plan, trigger: UNCalendarNotificationTrigger(dateMatching: DateComponents(hour: one.hour, minute: one.minute), repeats: true))
         }
     }
 
+    /// The day is asked for in the calendar this iPhone uses. In a Buddhist one, for example, 2026 would be a year long gone.
     private static func trigger(_ day: String, _ hour: Int, _ minute: Int) -> UNCalendarNotificationTrigger? {
         guard let parts = Plan.parts(day, hour: hour, minute: minute), let date = parts.date, date > .now else { return nil }
-        return UNCalendarNotificationTrigger(dateMatching: DateComponents(year: parts.year, month: parts.month, day: parts.day, hour: hour, minute: minute), repeats: false)
+        return UNCalendarNotificationTrigger(dateMatching: Calendar.current.dateComponents([.month, .day, .hour, .minute], from: date), repeats: false)
     }
 }

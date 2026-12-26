@@ -6,22 +6,32 @@ import UserNotifications
 /// The privacy lock. It asks for Face ID, Touch ID or the iPhone's own code. Yules never sees or keeps any of them.
 @MainActor
 final class Door: ObservableObject {
-    @Published private(set) var isShut = Door.isWanted
+    @Published private(set) var isShut = Door.isWanted { didSet { if isShut { Self.clear() } } }
+    /// The rule itself is in Link/Lock.swift and tested without an iPhone.
+    private var lock = Lock()
     private var isAsking = false
     private var hasAsked = false     // Face ID itself makes the app active again: ask once, then wait for the button
-    private var left = Date.distantPast
 
     static var isWanted: Bool { Store.read("lock").map { String(decoding: $0, as: UTF8.self) == "true" } ?? false }
+    /// The keyboard, a sheet with her data or a question would otherwise lie on top of the lock.
+    private static func clear() {
+        for case let scene as UIWindowScene in UIApplication.shared.connectedScenes {
+            for window in scene.windows {
+                window.endEditing(true)
+                if window.rootViewController?.presentedViewController != nil { window.rootViewController?.dismiss(animated: false) }
+            }
+        }
+    }
     static var isPossible: Bool { LAContext().canEvaluatePolicy(.deviceOwnerAuthentication, error: nil) }
 
     func changed(to phase: ScenePhase) {
-        guard Self.isWanted else { return isShut = false }
         switch phase {
         case .background:
-            left = .now
+            lock.leave(at: .now)
             hasAsked = false
-            isShut = true           // also hides the page in the app switcher
+            isShut = Self.isWanted  // also hides the page in the app switcher
         case .active:
+            isShut = !lock.enter(at: .now, isWanted: Self.isWanted)
             if isShut, !hasAsked { open() }
         default:
             break
@@ -30,14 +40,13 @@ final class Door: ObservableObject {
 
     func open() {
         guard !isAsking else { return }
-        // A quick look at another app needs no new check.
-        if Date.now.timeIntervalSince(left) < 15 { return isShut = false }
         isAsking = true
         hasAsked = true
         LAContext().evaluatePolicy(.deviceOwnerAuthentication, localizedReason: "Opens your diary") { done, _ in
             Task { @MainActor in
                 self.isAsking = false
-                if done { self.isShut = false }
+                // An answer that comes after she has left opens nothing.
+                if done, UIApplication.shared.applicationState != .background { self.lock.open(); self.isShut = false }
             }
         }
     }
