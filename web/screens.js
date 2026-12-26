@@ -101,6 +101,8 @@ const keepHer = () => save('her', { her: { ...S.her, periods: S.her.periods.map(
 const readHer = o => { Object.assign(S, o, { her: { sees: [], likes: [], ...o.her, periods: o.her.periods.map(p => ({ s: day(p.s), e: p.e ? day(p.e) : null })), due: o.her.due ? day(o.her.due) : null } }); };
 
 /* ---- Fetching ---- */
+/** Whoever has signed out or left meanwhile gets nothing back from a late answer: not on the page and not on the phone. */
+const stillHere = gone => { if (gone !== S.gone) throw new Trouble('gone', 'You’re signed out.'); };
 /** The server hands out at most 1,000 days at once. */
 async function allDays() {
   const all = [];
@@ -118,12 +120,13 @@ function took(body) {
   for (const [k, v] of Object.entries(body)) if (FACTS[k]) S.her[FACTS[k]] = v; else if (k === 'due_date') S.her.due = v ? day(v) : null; else S[k] = v;
 }
 async function fetchHer() {
-  const turn = S.turn = (S.turn || 0) + 1;
+  const turn = S.turn = (S.turn || 0) + 1, gone = S.gone;
   await empty();
   const now = iso(today()), [p, s, l, x, w, y] = await Promise.all([
     api.hers('profiles?select=name,cycle_length,period_length,cheeky,learns,reminders,theme,due_date,share_pregnancy,shares,paused,likes'), api.hers('periods?select=start_date,end_date&order=start_date'),
     allDays(), api.hers('partners?select=name,last_seen'),
     api.hers('rpc/my_week', { method: 'POST', body: { p_today: now } }), api.hers('consents?select=what,version,given,at&order=id.desc&limit=100')]);
+  stillHere(gone);
   S.consent = Object.fromEntries([...y].reverse().map(({ what, ...c }) => [what, c]));      // the newest of each counts
   if (!p.length || !s.length) { S.half = p[0]?.name; return false; }
   if (turn !== S.turn && S.her) return true; // a later round has newer answers
@@ -153,7 +156,8 @@ function takeHim(v, on) {
 }
 /** False: she has removed him. */
 async function fetchHim() {
-  const on = iso(today()), v = await api.his('partner_view', { p_token: S.token, p_today: on });
+  const gone = S.gone, on = iso(today()), v = await api.his('partner_view', { p_token: S.token, p_today: on });
+  stillHere(gone);
   if (!v) return false;
   takeHim(v, on);
   await save('him', { day: on, view: v });
@@ -164,7 +168,8 @@ async function fetchHim() {
 /** His key gets a successor every month, made on his phone. If the answer gets lost, the old one simply goes on. */
 async function renewKey() {
   const next = [...crypto.getRandomValues(new Uint8Array(32))].map(n => n.toString(16).padStart(2, '0')).join('');
-  if (!await api.his('partner_key', { p_token: S.token, p_new: next })) return;
+  const gone = S.gone;
+  if (!await api.his('partner_key', { p_token: S.token, p_new: next }) || gone !== S.gone) return;
   await save('token', next);
   if (await load('token') === next) S.token = next; else await save('token', S.token);
 }
@@ -176,6 +181,7 @@ async function forget(stays) {
   try { await clear(stays); } finally { if (!was) app.ui.classList.remove('busy'); }
 }
 async function clear(stays) {
+  S.gone = (S.gone || 0) + 1;
   Object.assign(S, { her: null, him: null, days: {}, partner: null, seen: null, consent: null, code: null, week: [], token: null, done: null, half: null, theme: 'mood', cheeky: true });
   if (!stays) S.outbox = [];
   for (const k of ['her', 'him', 'token', 'done', 'asked', ...(stays ? [] : ['lock'])]) await save(k, null);
@@ -212,11 +218,12 @@ class App extends Tracker {
   async refresh() {
     if (this.fetching || (!S.token && !api.session)) return;
     this.fetching = true;
+    const gone = S.gone, left = () => gone !== S.gone || this.ui.matches('.busy');       // the page that comes next is already chosen
     try {
       if (S.token) {
         S.done = await load('done');              // he may have marked one on his Watch
         const before = S.him?.sign, was = this.done, shown = this.view === 'him' && this.shownDay === iso(today());
-        if (!await fetchHim()) { await forget(); this.be(0); this.go('welcome'); this.tell('You’re no longer connected', 'Ask her for a new code to come back.'); return; }
+        if (!await fetchHim()) { if (left()) return; await forget(); this.be(0); this.go('welcome'); this.tell('You’re no longer connected', 'Ask her for a new code to come back.'); return; }
         this.done = JSON.stringify(S.done);
         if (!shown || before !== S.him.sign || was !== undefined && was !== this.done && this.view === 'him') {
           if (this.view !== 'settings') this.go('him');
@@ -232,6 +239,7 @@ class App extends Tracker {
         else if (this.view === 'her' && calm && (before !== this.known() || this.shownDay !== iso(today())) && (this.tab !== 'cycle' || this.day == null || this.shownDay !== iso(today()) || this.day === Math.min(S.her.L, dayNow()))) { if (this.tab === 'cycle') this.day = null; const y = $('.body', this.ui)?.scrollTop || 0; this.go('her'); if (y) $('.body', this.ui).scrollTop = y; }
       }
     } catch (e) {
+      if (left()) return;
       // He has no login that could run out: whatever a server says to him, only "removed" sends him away.
       if (e.kind === 'signedout' && !S.token) { await forget(true); this.go('login'); this.fail(e.message); }
       else if (this.view === 'waiting') this.go('offline');
@@ -467,7 +475,7 @@ class App extends Tracker {
   }
   /** For numbers and times that change several times in a row: shown at once, and sent when she has stopped. */
   soon(body) {
-    this.before ??= { ...S.her };
+    if (!S.local || !this.before) this.before = { ...S.her };
     S.local = { ...S.local, ...body };
     took(body);
     clearTimeout(this.soonTimer);
@@ -510,11 +518,24 @@ class App extends Tracker {
     } finally { b.classList.remove('busy'); this.jobs.delete(work); }
   }
   jobs = new Set();
+  /** Signing in, joining: the rest of the page waits too. Otherwise she could go back and start something else, and in the end be signed in and connected at once. */
+  alone(b, job) { return this.run(b, () => this.run(this.ui, job)); }
   /** Signing out, deleting, leaving: nothing else may happen meanwhile, and what was still on its way is let through first. */
   goodbye(b, job) {
     const others = [...this.jobs];
     clearTimeout(this.soonTimer);
-    return this.run(b, () => this.run(this.ui, async () => { await Promise.allSettled(others); await job(); }));
+    return this.alone(b, async () => { await Promise.allSettled(others); await job(); });
+  }
+  /** She has just signed in. */
+  enter(first) { return this.reach(async () => this.arrive(await fetchHer(), first)); }
+  /** The door is open, only the connection failed on the way in. Then "Try again" goes on from there, and not back to the beginning: a code, for example, works once. */
+  async reach(job) {
+    try { await job(); } catch (e) {
+      if (e.kind === 'signedout' && !S.token) throw e;
+      if (!(e instanceof Trouble)) console.error(e);
+      this.go('offline');
+      native('askNotifications').catch(() => {});
+    }
   }
   async inside(first) { this.day = null; this.tab = 'cycle'; this.go('her'); if (first) native('askNotifications'); }
 
@@ -528,13 +549,13 @@ class App extends Tracker {
       case 'send-reset': {
         const email = value('email');
         if (!/^\S+@\S+\.\S+$/.test(email)) return this.fail('That email address doesn’t look right.');
-        return this.run(b, async () => { this.email = email; await api.forgot(email); this.go('reset'); });
+        return this.alone(b, async () => { this.email = email; await api.forgot(email); this.go('reset'); });
       }
       case 'reset': {
         const code = value('code').replace(/\D/g, ''), password = $('input[name=password]', u).value;
         if (code.length < 6) return this.fail('That code looks too short.');
         if (password.length < 8) return this.fail('Choose a longer password, at least 8 characters.');
-        return this.run(b, async () => { await api.reset(this.email, code, password); this.arrive(await fetchHer(), true); });
+        return this.alone(b, async () => { await api.reset(this.email, code, password); await this.enter(true); });
       }
       // What she agrees to
       case 'yes-to': this.yes[v] = !this.yes[v]; return b.setAttribute('aria-checked', this.yes[v]);
@@ -566,16 +587,16 @@ class App extends Tracker {
         if (!name) return this.fail('What should Yules call you?');
         if (!/^\S+@\S+\.\S+$/.test(email)) return this.fail('That email address doesn’t look right.');
         if (password.length < 8) return this.fail('Choose a longer password, at least 8 characters.');
-        return this.run(b, async () => {
+        return this.alone(b, async () => {
           this.name = name;
-          if (await api.signUp(email, password)) this.arrive(await fetchHer());
+          if (await api.signUp(email, password)) await this.enter();
           else { this.go('login'); $('input[name=email]', u).value = email; $('.err', u).textContent = 'Check your email, open the link, then sign in here.'; }
         });
       }
       case 'enter':
-        return this.run(b, async () => {
+        return this.alone(b, async () => {
           await api.signIn(value('email'), $('input[name=password]', u).value);
-          this.arrive(await fetchHer(), true);
+          await this.enter(true);
         });
       case 'first': { const n = plus(this.first, +v); if (n <= today() && diff(today(), n) < 60) this.first = n; const typed = value('name'); this.draw(); const i = $('input[name=name]', u); if (i) i.value = typed; return; }
       case 'plant': {
@@ -592,18 +613,17 @@ class App extends Tracker {
         const code = $('.code', u).value, name = value('name');
         if (!name) return this.fail('What should she call you?');
         if (code.length < 11) return this.fail('That code looks too short.');
-        return this.run(b, async () => {
-          // A code works once. If only the next step failed, the second try goes on from there.
-          if (!S.token) {
-            const token = await api.his('redeem_invite', { p_code: code, p_name: name });
-            if (!token) return this.fail('That code doesn’t open anything. Ask her for a new one.');
-            S.token = token;
-            await save('token', token);
-          }
-          if (!await fetchHim()) { await forget(); return this.fail('That code doesn’t open anything. Ask her for a new one.'); }
-          this.kv += 9;
-          this.go('him');
-          native('askNotifications').catch(() => {});
+        return this.alone(b, async () => {
+          const token = await api.his('redeem_invite', { p_code: code, p_name: name }), no = 'That code doesn’t open anything. Ask her for a new one.';
+          if (!token) return this.fail(no);
+          S.token = token;
+          await save('token', token);
+          await this.reach(async () => {
+            if (!await fetchHim()) { await forget(); return this.fail(no); }
+            this.kv += 9;
+            this.go('him');
+            native('askNotifications').catch(() => {});
+          });
         });
       }
       case 'tab': this.tab = v; if (v === 'cycle') this.day = null; if (v === 'calendar') this.month = this.picked = null; this.go('her'); if (v === 'partner') this.refresh(); return;

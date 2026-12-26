@@ -156,6 +156,8 @@ final class Bridge: NSObject, WKScriptMessageHandlerWithReply, WKNavigationDeleg
         let sheet = UIActivityViewController(activityItems: [item], applicationActivities: nil)
         sheet.popoverPresentationController?.sourceView = web
         sheet.popoverPresentationController?.sourceRect = CGRect(x: web.bounds.midX, y: web.bounds.maxY - 120, width: 1, height: 1)
+        // Her whole diary is in that file. Once it has been handed on, no copy stays behind.
+        if let file = item as? URL { sheet.completionWithItemsHandler = { _, _, _, _ in try? FileManager.default.removeItem(at: file) } }
         top.present(sheet, animated: true)
     }
 

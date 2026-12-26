@@ -33,7 +33,8 @@ async function open(kept, slow = 60) {
     const ask = route.request(), name = new URL(ask.url()).pathname.split('/').pop();
     if (ask.method() === 'OPTIONS') return route.fulfill({ status: 200, headers: HEAD });
     await new Promise(done => setTimeout(done, slow));
-    const answer = w.view && name === 'partner_view' ? w.view() : w.answers[name](ask.postDataJSON?.() ?? null, ask.method());
+    let answer;
+    try { answer = await (w.view && name === 'partner_view' ? w.view() : w.answers[name](ask.postDataJSON?.() ?? null, ask.method())); } catch { return route.abort().catch(() => {}); }
     await route.fulfill({ status: 200, headers: HEAD, contentType: 'application/json', body: JSON.stringify(answer ?? null) }).catch(() => {});
   });
   await page.goto(`http://localhost:${site.address().port}/index.html`);
@@ -88,6 +89,59 @@ await Promise.all([
     ok(await page.evaluate(() => !isDrawing && app.el.classList.contains('rests')), 'looking for news keeps the drawing going');
     await page.mouse.click(200, 300);
     ok(await page.evaluate(() => isDrawing), 'a touch doesn’t wake it');
+    await close();
+  },
+  // Signing out or leaving while news is still on its way: a late answer must not bring anything back.
+  async () => {
+    const { w, page, close } = await open(her), kept = () => page.evaluate(() => [S.her && 'her in memory', ...Object.keys(localStorage).filter(k => localStorage[k] !== 'null' && ['yules:her', 'yules:session'].includes(k)), app.view !== 'welcome' && app.view, app.banner.classList.contains('in') && app.banner.innerText].filter(Boolean).join(', '));
+    let late;
+    w.answers.my_week = () => new Promise(done => { late = () => done([]); });
+    await page.evaluate(() => { app.refresh(); });
+    while (!late) await new Promise(done => setTimeout(done, 20));
+    await page.evaluate(() => { app.page = null; app.go('settings'); app.act('out', undefined, document.createElement('i')); });
+    await page.waitForFunction(() => app.view === 'welcome' && !app.jobs.size);
+    late();
+    await page.waitForFunction(() => !app.fetching);
+    ok(await kept() === '', 'signed out, and a late answer brought back: ' + await kept());
+    await close();
+  },
+  async () => {
+    const { page, close } = await open(him, 300);
+    await page.evaluate(async () => { await app.act('leave', undefined, document.createElement('i')); app.act('join'); app.ui.querySelector('input[name=name]').value = 'Tom'; app.ui.querySelector('.code').value = 'ABCDE-12345'; app.act('open', undefined, document.createElement('i')); app.act('back'); });
+    ok(await page.evaluate(() => app.view) === 'join', 'he can go back and sign in while his code is being checked');
+    await page.waitForFunction(() => !app.jobs.size);
+    await page.evaluate(() => app.act('back'));
+    ok(await page.evaluate(() => app.view !== 'join'), 'the page stays stuck after his code was checked');
+    await close();
+  },
+  // Signed in, but the connection is gone before anything of hers has arrived.
+  async () => {
+    const { w, page, close } = await open(him), week = w.answers.my_week;
+    w.consents.unshift({ what: 'health', version: await page.evaluate(() => VERSION.health), given: true, at: new Date().toISOString() });
+    w.partner = null;
+    await page.evaluate(() => app.act('leave', undefined, document.createElement('i')));
+    await page.waitForFunction(() => app.view === 'welcome' && !app.jobs.size);
+    w.answers.my_week = () => { throw new Error('gone'); };
+    await page.evaluate(() => { app.act('login'); app.ui.querySelector('[name=email]').value = 'ana@example.com'; app.ui.querySelector('[name=password]').value = 'longenough'; app.act('enter', undefined, document.createElement('i')); });
+    await page.waitForFunction(() => !app.jobs.size);
+    ok(await page.evaluate(() => app.view) === 'offline', 'signed in without a connection, she is still asked to sign in');
+    w.answers.my_week = week;
+    await page.evaluate(() => app.act('again'));
+    await page.waitForFunction(() => app.view === 'her', null, { timeout: 5000 }).catch(() => ok(false, '“Try again” doesn’t bring her in'));
+    await close();
+  },
+  async () => {
+    const { w, page, close } = await open(him);
+    let late;
+    w.view = () => new Promise(done => { late = () => done(view('tired', 'Hello.')); });
+    await page.evaluate(() => { app.refresh(); });
+    while (!late) await new Promise(done => setTimeout(done, 20));
+    await page.evaluate(() => app.act('leave', undefined, document.createElement('i')));
+    await page.waitForFunction(() => app.view === 'welcome' && !app.jobs.size);
+    late();
+    await page.waitForFunction(() => !app.fetching);
+    const back = await page.evaluate(() => [S.him && 'her in his memory', localStorage['yules:him'] && 'her day on his phone', app.view !== 'welcome' && app.view].filter(Boolean).join(', '));
+    ok(back === '', 'he left, and a late answer brought back: ' + back);
     await close();
   },
 ].map(test => test().catch(e => ok(false, e.message))));

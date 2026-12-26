@@ -92,13 +92,15 @@ async function person(n) {
       await page.evaluate(() => { again.at = 0; return app.refresh(); });
       await page.waitForTimeout(300);
       const end = await page.evaluate(() => ({ view: app.view, left: S.outbox.length, days: S.her && Object.fromEntries(Object.entries(S.days).map(([k, e]) => [k, e.mood])) }));
+      // Nobody is signed in or connected any more: then nothing of her may be left on the phone.
+      if (end.view === 'welcome') for (const k of await page.evaluate(() => [S.her && 'her', S.him && 'him', ...['her', 'him', 'session', 'token', 'done'].filter(k => localStorage['yules:' + k])].filter(Boolean))) found.add('left behind after signing out: ' + k);
       if (end.left) found.add(end.left + ' entries are still waiting');
       if (end.days && w.profile) for (const [k, e] of w.days) if ((e.mood ?? null) !== (end.days[k] ?? null)) found.add(`${k}: the server has ${e.mood}, the page ${end.days[k]}`);
     }
   } catch (e) { found.add(e.message.split('\n')[0]); }
   await context.close();
   done++;
-  if (found.size) { bad++; console.log(`FAIL  person ${n}, ${isHis ? 'his' : 'her'} phone, after ${path.length} taps\n      ${[...found].join('\n      ')}\n      before: ${path.slice(-8).join(', ')}`); }
+  if (found.size) { bad++; console.log(`FAIL  person ${n}, ${isHis ? 'his' : 'her'} phone, after ${path.length} taps\n      ${[...found].join('\n      ')}\n      before: ${path.slice(-(+process.env.LAST || 8)).join(', ')}`); }
 }
 const list = one ? [one] : Array.from({ length: people }, (_, i) => i + 1);
 await Promise.all(Array.from({ length: 4 }, async () => { for (let n; (n = list.shift());) await person(n); }));
