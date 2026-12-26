@@ -30,6 +30,8 @@ jobs:
         with: { node-version: 22 }
       - run: npm ci
       - run: npm test
+      # Then twelve people tap around at random, over a bad connection.
+      - run: npm run taps
 
   database:
     runs-on: ubuntu-latest

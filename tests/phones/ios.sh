@@ -1,0 +1,27 @@
+#!/usr/bin/env bash
+# Runs the real iPhone app and the real Watch app in simulators. Needs a Mac with Xcode, and prepare.sh first.
+set -euo pipefail
+cd "$(dirname "$0")/../.."
+out=$PWD/phone-pictures; mkdir -p "$out"
+app=com.falconomad.yules
+pick() { xcrun simctl list devices available -j | python3 -c 'import json,sys; all=[d for r,l in sorted(json.load(sys.stdin)["devices"].items(), key=lambda r: [int(x) for x in r[0].split("-")[1:]]) if sys.argv[1] in r for d in l if sys.argv[2] in d["name"]]; print(all[-1]["udid"])' "$1" "$2"; }
+phone=$(pick SimRuntime.iOS iPhone)
+node tests/screens/server.mjs 8787 > "$out/server.txt" 2>&1 & server=$!
+trap 'kill $server' EXIT
+xcrun simctl boot "$phone" || true
+# Signed for the simulator only, so that the app may use its keychain and its shared folder.
+xcodebuild -quiet -project ios/Yules.xcodeproj -scheme Yules -destination "id=$phone" -configuration Debug -derivedDataPath build/ios CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM= PROVISIONING_PROFILE_SPECIFIER= build
+xcrun simctl bootstatus "$phone" -b > /dev/null
+xcrun simctl install "$phone" build/ios/Build/Products/Debug-iphonesimulator/Yules.app
+began=$(date '+%Y-%m-%d %H:%M:%S')
+bad=0
+xcodebuild -project tests/phones/ios/Taps.xcodeproj -scheme Taps -destination "id=$phone" -derivedDataPath build/taps -resultBundlePath "$out/taps.xcresult" test > "$out/taps.txt" 2>&1 || bad=1
+grep -E "Test Case|error:|There is no|crashed" "$out/taps.txt" | head -40
+xcrun xcresulttool export attachments --path "$out/taps.xcresult" --output-path "$out/taps" || true
+xcrun simctl spawn "$phone" log show --start "$began" --style compact --predicate 'process == "Yules" OR eventMessage CONTAINS "WebContent"' > "$out/log.txt" 2>/dev/null || true
+if grep -iE 'WebProcessProxy.*(didClose|crash)|processDidTerminate.*crash' "$out/log.txt" | head; then echo "      (the page was closed: see above)"; fi
+if ls ~/Library/Logs/DiagnosticReports 2>/dev/null | grep -i yules; then echo "FAIL  a crash report"; cp ~/Library/Logs/DiagnosticReports/*ules* "$out/"; bad=1; fi
+if grep '^!!' "$out/server.txt"; then echo "FAIL  the app asked something the server doesn't know"; bad=1; fi
+echo "$(wc -l < "$out/server.txt") questions to the server"
+[ $bad = 0 ] && echo "ok    iPhone"
+exit $bad

@@ -1,0 +1,41 @@
+#!/usr/bin/env bash
+# Runs the real Android app on a simulated phone: signs her in, then him, touches it thousands of times at random, turns it, leaves and comes back.
+# Any crash, any "isn't responding", a page that dies and memory that keeps growing are failures. Needs prepare.sh first.
+set -euo pipefail
+cd "$(dirname "$0")/../.."
+out=$PWD/phone-pictures; mkdir -p "$out"
+app=com.yules.app
+node tests/screens/server.mjs 8787 > "$out/server.txt" 2>&1 & server=$!
+trap 'kill $server' EXIT
+adb reverse tcp:8787 tcp:8787
+adb install -r app/build/outputs/apk/debug/app-debug.apk
+adb shell pm grant $app android.permission.POST_NOTIFICATIONS 2>/dev/null || true
+adb logcat -c
+alive() { adb shell pidof $app > /dev/null || { echo "FAIL  the app is gone $1"; adb logcat -d -b crash | tail -60; exit 1; }; }
+picture() { adb exec-out screencap -p > "$out/$1.png"; }
+memory() { adb shell dumpsys meminfo $app | awk '/TOTAL PSS:|TOTAL:/ {for (i = 1; i <= NF; i++) if ($i ~ /^[0-9]+$/) {print $i; exit}} /^ *TOTAL +[0-9]/ {print $2; exit}' | head -1; }
+start() { adb shell am start -W -n $app/.Page | grep -E 'TotalTime|Error' || true; }
+person() {      # name, what the phone has kept
+  adb shell am force-stop $app
+  adb shell pm clear $app > /dev/null
+  adb shell pm grant $app android.permission.POST_NOTIFICATIONS 2>/dev/null || true
+  printf '%s' "<?xml version='1.0' encoding='utf-8' standalone='yes' ?><map>$2</map>" | adb shell "run-as $app sh -c 'mkdir -p shared_prefs && cat > shared_prefs/yules.xml'"
+  start; sleep 12; alive "after opening ($1)"; picture "$1-1-open"
+  local before after; before=$(memory)
+  for round in 1 2 3 4; do
+    adb shell monkey -p $app -s $((round * 77)) --throttle 60 --pct-touch 72 --pct-motion 14 --pct-rotation 3 --pct-nav 0 --pct-majornav 5 --pct-syskeys 0 --pct-appswitch 4 --pct-anyevent 0 --pct-trackball 0 --pct-flip 0 --pct-pinchzoom 2 1200 > "$out/$1-monkey-$round.txt" 2>&1 \
+      || { echo "FAIL  $1, round $round"; grep -E -A25 'CRASH|NOT RESPONDING' "$out/$1-monkey-$round.txt" | head -60; picture "$1-failed"; exit 1; }
+    if grep -E 'CRASH|NOT RESPONDING' "$out/$1-monkey-$round.txt"; then exit 1; fi
+    adb shell input keyevent HOME; sleep 2; start; sleep 3; alive "after coming back ($1)"; picture "$1-2-round-$round"
+  done
+  after=$(memory)
+  echo "$1: memory $before KB, after $((4 * 1200)) touches $after KB"
+  [ "$after" -lt $((before * 2 + 100000)) ] || { echo "FAIL  the memory keeps growing"; exit 1; }
+}
+person her '<string name="session">{"access":"a","refresh":"r","until":9000000000000,"id":"u1"}</string>'
+person him "<string name=\"token\">\"$(printf 'a%.0s' $(seq 64))\"</string>"
+adb logcat -d > "$out/log.txt"
+if grep -E 'Renderer process .*(crash|gone)|Render process.*crash|FATAL EXCEPTION|ANR in com.yules' "$out/log.txt"; then echo "FAIL  see above"; exit 1; fi
+if grep -E 'chromium.*(Uncaught|SyntaxError|TypeError)' "$out/log.txt"; then echo "FAIL  an error in the page"; exit 1; fi
+if grep '^!!' "$out/server.txt"; then echo "FAIL  the app asked something the server doesn't know"; exit 1; fi
+echo "ok    Android $(adb shell getprop ro.build.version.release), $(wc -l < "$out/server.txt") questions to the server"
