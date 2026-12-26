@@ -28,6 +28,27 @@ for who in testHer testHim; do
   grep -E "Test Case|error:|There is no|crashed|MEASURED" "$out/$who.txt" | head -40 || true
   xcrun xcresulttool export attachments --path "$out/$who.xcresult" --output-path "$out/$who" > /dev/null || true
 done
+# The Watch app: signed out, hers before and after an answer, and his. It only shows the card its iPhone has left for it.
+watch=$(pick SimRuntime.watchOS "Watch")
+xcodebuild -quiet -project ios/Yules.xcodeproj -target YulesWatch -sdk watchsimulator -configuration Debug SYMROOT="$PWD/build/watch" OBJROOT="$PWD/build/watch-o" CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM= PROVISIONING_PROFILE_SPECIFIER= build > "$out/watch.txt" 2>&1 || { tail -30 "$out/watch.txt"; bad=1; }
+wapp=$app.watch
+xcrun simctl boot "$watch" || true
+xcrun simctl bootstatus "$watch" -b > /dev/null
+xcrun simctl install "$watch" "$(ls -d build/watch/Debug-watchsimulator/YulesWatch.app)" || bad=1
+xcrun simctl launch "$watch" $wapp || bad=1
+sleep 12; xcrun simctl io "$watch" screenshot "$out/watch-1-nobody.png"
+today=$(date +%Y-%m-%d)
+base='"name":"Ana","isDone":false,"account":"a","got":[],"day":"'$today'"'
+n=1
+for card in '{"role":"her","mayAnswer":true,"mayStart":true,"to":"Tom",'"$base"'}' '{"role":"her","mayAnswer":true,"mayStart":false,"mood":"tired",'"$base"'}' '{"role":"him","mayAnswer":false,"mayStart":false,"mood":"happy","text":"Small things count double.","idea":"Ask about the best part of her day.",'"$base"'}'; do
+  n=$((n + 1))
+  xcrun simctl terminate "$watch" $wapp || true
+  folder=$(xcrun simctl get_app_container "$watch" $wapp groups | awk '{print $NF}' | head -1)
+  [ -n "$folder" ] && printf '%s' "$card" > "$folder/card.json" || { echo "FAIL  the Watch app has no folder of its own"; bad=1; }
+  pid=$(xcrun simctl launch "$watch" $wapp | awk '{print $NF}')
+  sleep 10; xcrun simctl io "$watch" screenshot "$out/watch-$n.png"
+  kill -0 "$pid" 2>/dev/null || { echo "FAIL  the Watch app is gone (card $n)"; bad=1; }
+done
 xcrun simctl spawn "$phone" log show --start "$began" --style compact --predicate 'process == "Yules" OR eventMessage CONTAINS "WebContent"' > "$out/log.txt" 2>/dev/null || true
 if grep -iE 'WebProcessProxy.*(didClose|crash)|processDidTerminate.*crash' "$out/log.txt" | head; then echo "      (the page was closed: see above)"; fi
 if ls ~/Library/Logs/DiagnosticReports 2>/dev/null | grep -i yules; then echo "FAIL  a crash report"; cp ~/Library/Logs/DiagnosticReports/*ules* "$out/"; bad=1; fi

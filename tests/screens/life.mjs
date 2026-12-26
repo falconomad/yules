@@ -12,7 +12,9 @@ const site = createServer(async (ask, answer) => {
   answer.writeHead(data ? 200 : 404, { 'content-type': TYPES[extname(file)] || 'text/plain' }).end(data);
 });
 await new Promise(done => site.listen(0, done));
-const browser = await chromium.launch(process.env.CHROME ? { executablePath: process.env.CHROME } : { channel: 'chrome' });
+// The invented server answers. Even a question that slips past it, for example while a page closes, never reaches the live one.
+const OFFLINE = ['--no-proxy-server', '--host-resolver-rules=MAP *.supabase.co ~NOTFOUND'];
+const browser = await chromium.launch({ ...(process.env.CHROME ? { executablePath: process.env.CHROME } : { channel: 'chrome' }), args: OFFLINE });
 let bad = 0;
 const ok = (truth, what) => { if (!truth) { bad++; console.log('FAIL  ' + what); } };
 
