@@ -10,6 +10,7 @@ struct YulesApp: App {
     init() {
         Vault.wipeAfterReinstall()
         Quick.answer = CheckIn.answer
+        WatchLink.shared.start()
     }
 
     var body: some Scene {
@@ -21,6 +22,7 @@ struct YulesApp: App {
                 .preferredColorScheme(.light)
         }
         .onChange(of: phase) { _, now in
+            WatchLink.update()
             if now == .background {
                 Courier.askForBackgroundTime()
                 if Sync.isWaiting { Task { await Sync.send() } }

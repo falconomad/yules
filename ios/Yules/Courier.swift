@@ -24,6 +24,7 @@ enum Courier {
 
     /// Replaces everything that was planned before.
     static func schedule(_ plan: Plan?) async {
+        WatchLink.update()
         let center = UNUserNotificationCenter.current()
         center.removeAllPendingNotificationRequests()
         Quick.prepare(isLocked: Bridge.load("lock") as? Bool == true)

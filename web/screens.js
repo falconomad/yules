@@ -188,11 +188,13 @@ class App extends Tracker {
     this.fetching = true;
     try {
       if (S.token) {
-        const before = S.him?.sign, shown = this.view === 'him' && this.shownDay === iso(today());
+        S.done = await load('done');              // he may have marked one on his Watch
+        const before = S.him?.sign, was = this.done, shown = this.view === 'him' && this.shownDay === iso(today());
         if (!await fetchHim()) { await forget(); this.be(0); this.go('welcome'); this.tell('You’re no longer connected', 'Ask her for a new code to come back.'); return; }
-        if (!shown || before !== S.him.sign) {
+        this.done = JSON.stringify(S.done);
+        if (!shown || before !== S.him.sign || was !== undefined && was !== this.done && this.view === 'him') {
           if (this.view !== 'settings') this.go('him');
-          if (shown) { this.perform(); }
+          if (shown && before !== S.him.sign) { this.perform(); }
         }
       } else {
         const ready = await fetchHer();
@@ -340,6 +342,7 @@ class App extends Tracker {
   }
   finish() {
     S.done = { day: iso(today()), tips: [...(S.done?.day === iso(today()) ? S.done.tips : []), this.mission] };
+    this.done = JSON.stringify(S.done);
     save('done', S.done);
     this.him();
     this.cheer();

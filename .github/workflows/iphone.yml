@@ -17,5 +17,5 @@ jobs:
     steps:
       - uses: actions/checkout@v6
       - run: tests/ios/run.sh
-      # The app brings its widgets along. Nothing is signed: this only proves that it builds.
-      - run: xcodebuild -project ios/Yules.xcodeproj -target Yules -sdk iphonesimulator -configuration Debug CODE_SIGNING_ALLOWED=NO build
+      # The app brings its widgets and the Watch app along. Nothing is signed: this only proves that it builds.
+      - run: xcodebuild -project ios/Yules.xcodeproj -scheme Yules -destination 'generic/platform=iOS Simulator' -configuration Debug CODE_SIGNING_ALLOWED=NO build

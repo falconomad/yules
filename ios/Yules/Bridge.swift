@@ -32,7 +32,10 @@ final class Bridge: NSObject, WKScriptMessageHandlerWithReply, WKNavigationDeleg
             replyHandler(Self.load(value as? String ?? "") ?? NSNull(), nil)
             return
         case "save":
-            if let pair = value as? [String: Any], let key = pair["key"] as? String { _ = Self.save(key, pair["data"]) }
+            if let pair = value as? [String: Any], let key = pair["key"] as? String { 
+                _ = Self.save(key, pair["data"])
+                if key == "done" { WatchLink.update() }
+            }
         case "queue":
             Task { replyHandler(await Sync.outbox.queue(value as? [String: Any] ?? [:]) ?? NSNull(), nil) }
             return

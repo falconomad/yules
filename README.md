@@ -40,7 +40,7 @@ A cycle app for couples. She enters one date and Pip acts out the mood of every 
 - Every change has an ID and only holds the fields she changed. `apply_changes` in the database applies each ID once, and for each field the newest change wins. A change leaves the list only when the server has confirmed it. One that the server refuses stays visible under Settings, Syncing.
 - Apps from before this still work: the database notes the time of their changes by itself.
 - The daily messages live in the table `messages`. Change them there and no app update is needed.
-- If Pip or Bo change their look, the pictures for widgets and notifications have to be made again (`ios/Shared/Characters.xcassets`, `app/src/main/res/drawable-nodpi`).
+- If Pip or Bo change their look, the pictures for widgets and notifications have to be made again (`ios/Link/Characters.xcassets`, `app/src/main/res/drawable-nodpi`).
 
 ## His messages and ideas
 - Every line is in `supabase/migrations/20261226030000_his_daily_experience.sql`, as an opening, a closing or an idea for a situation. New lines need no app update. The rules for them: suggest, never order; never explain her by her cycle; always leave room for a no.
