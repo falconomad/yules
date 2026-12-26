@@ -20,12 +20,17 @@ from=$SECONDS
 xcrun simctl openurl "$phone" http://127.0.0.1:8787/auth/v1/user || true
 until grep -q 'user asked' "$out/server.txt" || [ $((SECONDS - from)) -gt 120 ]; do sleep 1; done
 echo "MEASURED the simulator's own browser reached the server after $((SECONDS - from)) seconds"
+xcrun simctl terminate "$phone" com.apple.mobilesafari || true
+# A test that gets stuck must not take the whole hour with it: it is ended, and shows where it was.
+limit() { perl -e 'alarm shift; exec @ARGV or die' "$@"; }
 for who in testHer testHim; do
   # Installed anew for each. Whoever used it before must be gone.
   xcrun simctl uninstall "$phone" $app
   xcrun simctl install "$phone" build/ios/Build/Products/Debug-iphonesimulator/Yules.app
-  xcodebuild -project tests/phones/ios/Taps.xcodeproj -scheme Taps -destination "id=$phone" -derivedDataPath build/taps -resultBundlePath "$out/$who.xcresult" -only-testing:Taps/Taps/$who test > "$out/$who.txt" 2>&1 || {
+  limit 780 xcodebuild -project tests/phones/ios/Taps.xcodeproj -scheme Taps -destination "id=$phone" -derivedDataPath build/taps -resultBundlePath "$out/$who.xcresult" -only-testing:Taps/Taps/$who test > "$out/$who.txt" 2>&1 || {
     bad=1
+    xcrun simctl io "$phone" screenshot "$out/$who-at-the-end.png" > /dev/null 2>&1 || true
+    echo "--- the test, last lines:"; tail -25 "$out/$who.txt" | cut -c1-240
     grep -A40 "There is no\|never got in" "$out/$who.txt" | head -60 || true
     # Did its questions arrive, and what does the phone's own network say?
     echo "--- the server, last questions:"; tail -25 "$out/server.txt"
