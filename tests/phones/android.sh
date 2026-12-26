@@ -36,6 +36,7 @@ person() {      # name, what the phone has kept
       || { echo "FAIL  $1, round $round"; grep -E -A25 'CRASH|NOT RESPONDING' "$out/$1-monkey-$round.txt" | head -40; adb shell dumpsys dropbox --print data_app_anr 2>/dev/null | grep -m1 -A45 '^"main"' || true; picture "$1-failed"; exit 1; }
     # Google's own apps sometimes don't respond on such a slow phone. Only Yules counts.
     if grep -qE "(CRASH|NOT RESPONDING): $app" "$out/$1-monkey-$round.txt"; then
+      adb logcat -d | grep -oE 'No 3D: [a-z0-9 ]+' | sort | uniq -c || true
       grep -m1 -A40 -E "(CRASH|NOT RESPONDING): $app" "$out/$1-monkey-$round.txt" || true
       adb shell dumpsys dropbox --print data_app_anr 2>/dev/null | grep -m1 -A45 '^"main"' || true; echo "FAIL  $1, round $round"; exit 1
     fi
@@ -58,6 +59,7 @@ fi
 person her '<string name="session">{"access":"a","refresh":"r","until":9000000000000,"id":"u1"}</string>'
 person him "<string name=\"token\">\"$(printf 'a%.0s' $(seq 64))\"</string>"
 adb logcat -d > "$out/log.txt"
+grep -oE 'No 3D: [a-z0-9 ]+' "$out/log.txt" | sort | uniq -c || true      # which pages went on with painted figures, and why
 if grep -E 'Renderer process .*(crash|gone)|Render process.*crash|FATAL EXCEPTION|ANR in com.yules' "$out/log.txt"; then
   adb shell dumpsys package com.google.android.webview | grep -m1 versionName || true
   grep -E -B12 -A6 'Renderer process .*crash' "$out/log.txt" | cut -c1-220 | head -120
