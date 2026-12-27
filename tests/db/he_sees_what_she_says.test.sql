@@ -7,7 +7,7 @@ do $$ declare id uuid; v jsonb; m text; begin
     perform pg_temp.ok(v -> 'symptoms' = '["cramps"]', 'her symptoms do not arrive');
     perform pg_temp.ok((select mood from public.messages where replace(him, '{her}', 'Ana') = v -> 'week' -> 0 ->> 'text') = m, 'the message does not fit her mood: ' || m);
     -- Exactly these fields, and nothing else.
-    perform pg_temp.ok((select array_agg(k order by k) from jsonb_object_keys(v) k) = array['expecting','from_her','mood','name','symptoms','week'], 'he gets other fields: ' || v::text);
+    perform pg_temp.ok((select array_agg(k order by k) from jsonb_object_keys(v) k) = array['expecting','from_her','mood','name','renew','symptoms','week'], 'he gets other fields: ' || v::text);
     perform pg_temp.ok(v::text !~ 'private words|protected|heavy|61', 'something private arrives');
   end loop;
 

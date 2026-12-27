@@ -1,7 +1,7 @@
 'use strict';
 // What is on screen, and what every button does.
 
-const S = { her: null, him: null, days: {}, partner: null, code: null, cheeky: true, week: [], done: null, quiet: null, lock: false, units: null, theme: 'mood', his: { on: true, at: '09:00' }, outbox: [] };
+const S = { her: null, him: null, days: {}, partner: null, seen: null, consent: null, code: null, cheeky: true, week: [], done: null, quiet: null, lock: false, units: null, theme: 'mood', his: { on: true, at: '09:00' }, outbox: [] };
 
 /* ---- Days ---- */
 const iso = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
@@ -90,9 +90,9 @@ async function empty() {
   }
 }
 /** His phone was told something else a moment ago, so this news had to wait. */
-async function tellHim() { if (S.partner && await api.tell(iso(today())) === 'busy') setTimeout(tellHim, 21000); }
-const keepHer = () => save('her', { her: { ...S.her, periods: S.her.periods.map(p => ({ s: iso(p.s), e: p.e && iso(p.e) })), due: S.her.due && iso(S.her.due) }, cheeky: S.cheeky, theme: S.theme, days: S.days, partner: S.partner, week: S.week });
-const readHer = o => { Object.assign(S, o, { her: { ...o.her, periods: o.her.periods.map(p => ({ s: day(p.s), e: p.e ? day(p.e) : null })), due: o.her.due ? day(o.her.due) : null } }); };
+async function tellHim() { if (sees('mood') && await api.tell(iso(today())) === 'busy') setTimeout(tellHim, 21000); }
+const keepHer = () => save('her', { her: { ...S.her, periods: S.her.periods.map(p => ({ s: iso(p.s), e: p.e && iso(p.e) })), due: S.her.due && iso(S.her.due) }, cheeky: S.cheeky, theme: S.theme, days: S.days, partner: S.partner, seen: S.seen, consent: S.consent, week: S.week });
+const readHer = o => { Object.assign(S, o, { her: { sees: [], ...o.her, periods: o.her.periods.map(p => ({ s: day(p.s), e: p.e ? day(p.e) : null })), due: o.her.due ? day(o.her.due) : null } }); };
 
 /* ---- Fetching ---- */
 /** The server hands out at most 1,000 days at once. */
@@ -108,19 +108,21 @@ async function allDays() {
 async function fetchHer() {
   const turn = S.turn = (S.turn || 0) + 1;
   await empty();
-  const now = iso(today()), [p, s, l, x, w] = await Promise.all([
-    api.hers('profiles?select=name,cycle_length,period_length,cheeky,learns,reminders,theme,due_date,share_pregnancy'), api.hers('periods?select=start_date,end_date&order=start_date'),
-    allDays(), api.hers('partners?select=name'),
-    api.hers('rpc/my_week', { method: 'POST', body: { p_today: now } })]);
+  const now = iso(today()), [p, s, l, x, w, y] = await Promise.all([
+    api.hers('profiles?select=name,cycle_length,period_length,cheeky,learns,reminders,theme,due_date,share_pregnancy,shares,paused'), api.hers('periods?select=start_date,end_date&order=start_date'),
+    allDays(), api.hers('partners?select=name,last_seen'),
+    api.hers('rpc/my_week', { method: 'POST', body: { p_today: now } }), api.hers('consents?select=what,version,given,at&order=id.desc&limit=100')]);
+  S.consent = Object.fromEntries([...y].reverse().map(({ what, ...c }) => [what, c]));      // the newest of each counts
   if (!p.length || !s.length) { S.half = p[0]?.name; return false; }
   if (turn !== S.turn && S.her) return true; // a later round has newer answers
   const f = p[0];
-  S.her = { name: f.name, L: f.cycle_length, P: f.period_length, learns: f.learns, rem: f.reminders, due: f.due_date ? day(f.due_date) : null, shares: f.share_pregnancy, periods: s.map(x => ({ s: day(x.start_date), e: x.end_date ? day(x.end_date) : null })) };
+  S.her = { name: f.name, L: f.cycle_length, P: f.period_length, learns: f.learns, rem: f.reminders, due: f.due_date ? day(f.due_date) : null, shares: f.share_pregnancy, sees: f.shares, paused: f.paused, periods: s.map(x => ({ s: day(x.start_date), e: x.end_date ? day(x.end_date) : null })) };
   S.cheeky = f.cheeky;
   S.theme = f.theme;
   S.days = Object.fromEntries(l.map(({ day: d, ...e }) => [d, unrow(e)]).filter(([, e]) => !isEmpty(e)));
   waiting().forEach(apply);                  // written down meanwhile
   S.partner = x[0]?.name || null;
+  S.seen = x[0]?.last_seen || null;
   if (S.partner) S.code = null;
   S.week = w;
   await keepHer();
@@ -140,11 +142,19 @@ async function fetchHim() {
   takeHim(v);
   await save('him', { day: iso(today()), view: v });
   publish();
+  if (v.renew) await renewKey().catch(() => {}); // next time then
   return true;
+}
+/** His key gets a successor every month, made on his phone. If the answer gets lost, the old one simply goes on. */
+async function renewKey() {
+  const next = [...crypto.getRandomValues(new Uint8Array(32))].map(n => n.toString(16).padStart(2, '0')).join('');
+  if (!await api.his('partner_key', { p_token: S.token, p_new: next })) return;
+  await save('token', next);
+  if (await load('token') === next) S.token = next; else await save('token', S.token);
 }
 /** `stays`: her login ran out, but what she wrote down offline must survive until she is back. */
 async function forget(stays) {
-  Object.assign(S, { her: null, him: null, days: {}, partner: null, code: null, week: [], token: null, done: null, half: null, theme: 'mood', cheeky: true });
+  Object.assign(S, { her: null, him: null, days: {}, partner: null, seen: null, consent: null, code: null, week: [], token: null, done: null, half: null, theme: 'mood', cheeky: true });
   if (!stays) S.outbox = [];
   for (const k of ['her', 'him', 'token', 'done', 'asked', ...(stays ? [] : ['lock'])]) await save(k, null);
   if (!stays) await native('queue', { drop: 'all' });
@@ -187,20 +197,33 @@ class App extends Tracker {
           if (this.view !== 'settings') this.go('him');
           if (shown) { this.perform(); }
         }
-      } else if (await fetchHer()) {
+      } else {
+        const ready = await fetchHer();
+        if (this.missing(ready)) { if (['waiting', 'offline', 'her', 'setup'].includes(this.view) && !$('.sheet', this.ui)) this.arrive(ready); return; }
+        if (!ready) { if (this.view !== 'setup') this.arrive(ready); return; }
         // Never pull the page away while she is choosing or writing something.
         const calm = !$('.sheet', this.ui) && !/INPUT|TEXTAREA/.test(document.activeElement?.tagName);
         if (this.view === 'waiting' || this.view === 'offline') this.go('her');
         else if (this.view === 'her' && calm && (this.tab !== 'cycle' || this.day == null || this.shownDay !== iso(today()) || this.day === Math.min(S.her.L, dayNow()))) { if (this.tab === 'cycle') this.day = null; const y = $('.body', this.ui)?.scrollTop || 0; this.go('her'); if (y) $('.body', this.ui).scrollTop = y; }
-      } else { this.name ??= S.half; this.go('setup'); }
+      }
     } catch (e) {
       if (e.kind === 'signedout') { await forget(true); this.go('login'); this.fail(e.message); }
       else if (this.view === 'waiting') this.go('offline');
     } finally { this.fetching = false; }
   }
 
+  /** Something she has to be asked before anything else? `ready`: she has a profile. */
+  missing(ready) { return !agreed('health') ? 'consent' : ready && S.partner && !answered('sharing') ? 'choose' : null; }
+  /** Where she belongs after signing in, or after an answer. */
+  arrive(ready, first) {
+    const ask = this.missing(ready);
+    if (ask) { this.yes = {}; this.choice = null; return this.go(ask); }
+    if (!ready) { this.name ??= S.half; return this.go('setup'); }
+    return this.inside(first);
+  }
+
   draw() {
-    const v = this.view, gap = '<div class="gap"></div>', back = '<div class="top"><button class="quiet" data-a="back">Back</button></div>', err = '<p class="err" role="alert"></p>';
+    const v = this.view, legal = '<p class="facts center" style="font-size:13px"><button class="quiet" type="button" data-a="legal" data-v="privacy">Privacy policy</button> · <button class="quiet" type="button" data-a="legal" data-v="terms">Terms</button></p>', gap = '<div class="gap"></div>', back = '<div class="top"><button class="quiet" data-a="back">Back</button></div>', err = '<p class="err" role="alert"></p>';
     this.shownDay = iso(today());
     if (v === 'her') return this.her();
     if (v === 'him') return this.him();
@@ -210,11 +233,21 @@ class App extends Tracker {
     this.wear(HELLO);
     if (v === 'waiting') this.html(`${gap}<div class="body center"><p class="quip">One moment…</p></div>`);
     if (v === 'offline') this.html(`${gap}<div class="body center"><h1>No connection</h1><p class="lead">Yules can’t reach its server right now.</p><button class="pill main" data-a="again">Try again</button></div>`);
-    if (v === 'welcome') this.html(`<div class="top"><span>Yules</span></div>${gap}<div class="body fade"><h1>One of you feels it.<br>Both of you know.</h1><p class="lead">Meet Pip. She dresses for how you feel.</p><div class="stackb"><button class="pill main" data-a="signup">I track my cycle</button><button class="pill" data-a="join">I have a secret code</button></div></div>`);
+    if (v === 'welcome') this.html(`<div class="top"><span>Yules</span></div>${gap}<div class="body fade"><h1>One of you feels it.<br>Both of you know.</h1><p class="lead">Meet Pip. She dresses for how you feel.</p><div class="stackb"><button class="pill main" data-a="signup">I track my cycle</button><button class="pill" data-a="join">I have a secret code</button></div>${legal}</div>`);
     if (v === 'signup' || v === 'login') {
       const isNew = v === 'signup';
-      this.html(`${back}${gap}<form class="body fade" novalidate><h1>${isNew ? 'Hello, you' : 'Welcome back'}</h1>${isNew ? '<label>Your name<input name="name" maxlength="40" autocomplete="given-name" required></label>' : ''}<label>Email<input name="email" type="email" autocomplete="username" autocapitalize="none" spellcheck="false"></label><label>Password<input name="password" type="password" autocomplete="${isNew ? 'new-password' : 'current-password'}"></label>${err}<button class="pill main" type="submit" data-a="${isNew ? 'account' : 'enter'}">${isNew ? 'Create my account' : 'Sign in'}</button><button class="quiet link" type="button" data-a="${isNew ? 'login' : 'signup'}">${isNew ? 'I already have an account' : 'I’m new here'}</button></form>`);
+      this.html(`${back}${gap}<form class="body fade" novalidate><h1>${isNew ? 'Hello, you' : 'Welcome back'}</h1>${isNew ? '<label>Your name<input name="name" maxlength="40" autocomplete="given-name" required></label>' : ''}<label>Email<input name="email" type="email" autocomplete="username" autocapitalize="none" spellcheck="false"></label><label>Password<input name="password" type="password" autocomplete="${isNew ? 'new-password' : 'current-password'}"></label>${err}<button class="pill main" type="submit" data-a="${isNew ? 'account' : 'enter'}">${isNew ? 'Create my account' : 'Sign in'}</button><button class="quiet link" type="button" data-a="${isNew ? 'login' : 'signup'}">${isNew ? 'I already have an account' : 'I’m new here'}</button>${isNew ? '' : '<button class="quiet link" type="button" data-a="forgot">Forgot your password?</button>'}</form>`);
       $('form', this.ui).addEventListener('submit', e => e.preventDefault());
+    }
+    if (v === 'forgot') this.html(`<div class="top"><button class="quiet" data-a="login">Back</button></div>${gap}<div class="body fade"><h1>It happens</h1><p class="lead">Yules sends you an email with a code. With it you choose a new password.</p><label>Email<input name="email" type="email" autocomplete="username" autocapitalize="none" spellcheck="false" value="${esc(this.email || '')}"></label>${err}<button class="pill main" data-a="send-reset">Send me a code</button></div>`);
+    if (v === 'reset') this.html(`<div class="top"><button class="quiet" data-a="forgot">Back</button></div>${gap}<div class="body fade"><h1>Check your email</h1><p class="lead">If ${esc(this.email)} has an account, a code is on its way. It can take a minute.</p><label>Code from the email<input name="code" inputmode="numeric" maxlength="10" autocomplete="one-time-code"></label><label>New password<input name="password" type="password" autocomplete="new-password"></label>${err}<button class="pill main" data-a="reset">Save and sign in</button></div>`);
+    if (v === 'consent') {
+      const y = this.yes ??= {}, line = (k, t) => this.toggle('yes-to', t, y[k]).replace('data-a="yes-to"', `data-a="yes-to" data-v="${k}"`);
+      this.html(`<div class="gap small"></div><div class="body long fade"><h1>Before you start</h1><p class="lead">What you tell Yules about your cycle, moods and body is health data. It is stored in your account so you can see it on your phone, and Yules uses it only to show your diary and make estimates for you. You can take this back at any time by deleting your account.</p><div class="card">${line('age', 'I’m 16 or older')}${line('health', 'Yules may store and use my health data for this')}</div>${err}<button class="pill main" data-a="agree">Continue</button>${legal}<div class="two">${S.her ? '<button class="quiet" data-a="export">Save my data</button>' : ''}<button class="quiet" data-a="out">Sign out</button><button class="quiet" data-a="sure">Delete my account</button></div></div>`);
+    }
+    if (v === 'choose') {
+      const c = this.choice ??= new Set(['mood']), p = S.partner && esc(S.partner);
+      this.html(`<div class="gap small"></div><div class="body long fade"><h1>What may ${p || 'he'} see?</h1><p class="lead">${p ? 'He sees nothing until you decide.' : 'You decide before he gets a code.'} You can change this or pause at any time, and he isn’t told what you leave out.</p>${this.choices('choose', k => c.has(k))}</div><div class="foot" style="padding-top:8px">${err}<button class="pill main" data-a="share-this">${p ? `Share this with ${p}` : 'Share this'}</button><button class="quiet link" data-a="share-nothing">${p ? 'Share nothing for now' : 'Not now'}</button></div>`);
     }
     if (v === 'setup') {
       const d = this.first ??= plus(today(), -8);
@@ -253,8 +286,9 @@ class App extends Tracker {
   }
   pair() {
     this.wear(HELLO);
-    const p = S.partner && esc(S.partner), sw = `<div class="card">${this.toggle('cheeky', 'Cheeky messages', S.cheeky)}</div>`;
-    this.html(`${this.head('Partner')}<div class="gap"></div><div class="body center">${p ? `<h1>${p} is watching over you</h1><p class="lead">He sees the mood you choose for today, what you add under Body, and one idea for the day. If you say nothing, he gets an idea that fits any day. Your dates and estimates stay with you, and so does a pregnancy until you share it.</p>${sw}<button class="pill" data-a="remove">Remove ${p}</button>`
+    const p = S.partner && esc(S.partner), seen = S.seen ? `<p class="facts" style="margin:0 0 12px">His phone last asked for news ${ago(S.seen)}.</p>` : '', sw = `<div class="card">${this.toggle('cheeky', 'Cheeky messages', S.cheeky)}</div>`;
+    this.html(`${this.head('Partner')}<div class="gap"></div><div class="body center">${p && !agreed('sharing') ? `<h1>${p} sees nothing yet</h1><p class="lead">He only gets an idea that fits any day, until you choose what to share.</p><button class="pill main" data-a="code">Choose what he sees</button>${seen}<button class="pill" data-a="remove">Remove ${p}</button>`
+      : p ? `<h1>${S.her.paused ? 'Sharing is paused' : `${p} is watching over you`}</h1><p class="lead">${S.her.paused ? 'He sees nothing of what you write, and he isn’t told that you paused.' : 'He sees what you picked, only for today, and one idea that fits it. If you say nothing, he gets an idea that fits any day.'}</p><button class="pill" style="margin-bottom:10px" data-a="sharing">Choose what he sees</button>${sw}${seen}<button class="pill" data-a="remove">Remove ${p}</button>`
       : S.code ? `<p class="lead" style="margin:0 0 4px">Only share this with your person</p><div class="secret">${S.code}</div><p class="facts" style="margin:6px 0 16px">Works once, for 24 hours</p><div class="stackb"><button class="pill main" data-a="share">Send code</button><button class="pill" data-a="code">Make a new one</button></div>`
       : `<h1>Let someone in</h1><p class="lead">Make a secret code and send it to him. He can look, never touch.</p><button class="pill main" data-a="code">Make a secret code</button>`}</div>${this.tabs()}`);
     this.stage();
@@ -275,7 +309,7 @@ class App extends Tracker {
   feel() {
     const l = logged(), old = S.days[iso(today())], f = this.f ??= { mood: mood() || 'calm', sym: (this.f0 = old ? [...old.sym] : []).slice() }, m = MOODS[f.sym.includes('flirty') ? 'flirty' : f.mood], few = ['cramps', 'bloating', 'headache', 'fatigue', 'flirty'];
     this.wear(m);
-    this.html(`<div class="top"><button class="quiet" data-a="home">Back</button></div><div class="gap"></div><div class="body center"><p class="facts">How do you really feel?</p>${word(m.name)}<div class="trio">${PICK.map(k => `<button class="chip" data-a="mood" data-v="${k}" aria-pressed="${k === f.mood}">${MOODS[k].name}</button>`).join('')}</div><div class="chips">${few.map(k => `<button class="chip" data-a="sym" data-v="${k}" aria-pressed="${f.sym.includes(k)}">${SYM[k][0]}</button>`).join('')}<button class="chip" data-a="more-today">More…</button></div><button class="pill main" data-a="save">${S.partner ? 'Save and tell ' + esc(S.partner) : 'Save for today'}</button>${l ? '<button class="quiet" data-a="forecast">Use the forecast again</button>' : ''}</div>`);
+    this.html(`<div class="top"><button class="quiet" data-a="home">Back</button></div><div class="gap"></div><div class="body center"><p class="facts">How do you really feel?</p>${word(m.name)}<div class="trio">${PICK.map(k => `<button class="chip" data-a="mood" data-v="${k}" aria-pressed="${k === f.mood}">${MOODS[k].name}</button>`).join('')}</div><div class="chips">${few.map(k => `<button class="chip" data-a="sym" data-v="${k}" aria-pressed="${f.sym.includes(k)}">${SYM[k][0]}</button>`).join('')}<button class="chip" data-a="more-today">More…</button></div><p class="facts sees" style="margin:0 0 10px">${heSees(f)}</p><button class="pill main" data-a="save">${sees('mood') ? 'Save and tell ' + esc(S.partner) : 'Save for today'}</button>${l ? '<button class="quiet" data-a="forecast">Use the forecast again</button>' : ''}</div>`);
     this.stage();
   }
 
@@ -329,11 +363,20 @@ class App extends Tracker {
     this.ui.append(dim);
     this.sheet(`<h1>${title}</h1><p class="lead">${text}</p><div class="stackb"><button class="pill main" data-a="${action}">${yes}</button><button class="quiet" data-a="shut">${no}</button></div>`, 'Are you sure?');
   }
+  /** The privacy policy or the terms, on top of whatever she was doing. */
+  legal(which) {
+    const [title, parts] = LEGAL[which], dim = document.createElement('button');
+    dim.className = 'dim';
+    dim.dataset.a = 'shut';
+    dim.setAttribute('aria-label', 'Close');
+    this.ui.append(dim);
+    this.sheet(`<h1>${title}</h1><div tabindex="0"><p>${DRAFT}</p>${parts.map(([h, t]) => `<h2>${h}</h2><p>${t}</p>`).join('')}</div><button class="pill main" data-a="shut">Close</button>`, title).classList.add('text');
+  }
   /** Saves a change on the phone, shows it, and sends it. Without a connection it waits on the phone. `base` is what a day looked like when she opened it. */
   async change({ entry, base, ...c }) {
     if (entry) {
       c.set = changed(entry, base || S.days[c.day]);
-      if (S.partner && entry.mood && c.day === iso(today())) c.tell = true;
+      if (sees('mood') && entry.mood && c.day === iso(today())) c.tell = true;
     }
     S.told = null;
     if (!c.set || Object.keys(c.set).length) {
@@ -348,6 +391,7 @@ class App extends Tracker {
       return !S.outbox.some(x => x.id === c.id);      // it may have arrived although the rest didn't
     }
   }
+  showSees(e) { const line = $('.sees', this.ui); if (line) line.innerHTML = heSees(e); }
   /** Shows on every page of hers when something hasn't arrived yet. */
   marks() { const b = $('.wait', this.ui); if (b) { b.textContent = syncText(); b.hidden = !S.outbox.length; } }
   /** What really happened, in plain words. */
@@ -358,6 +402,8 @@ class App extends Tracker {
     S.told = null;
     return ['Saved', !t || t === 'nothing' ? 'Pip has it.' : t === 'sent' || t === 'busy' ? `${him} is being told right now.` : t === 'known' ? `${him} already knows.` : `${him} sees it when his phone next looks for news.`];
   }
+  /** Keeps her answer, with the version of the text she saw. */
+  decide(what, given, shares) { return api.hers('rpc/decide', { method: 'POST', body: { p_what: what, p_version: VERSION[what], p_given: given, ...(shares && { p_shares: shares }) } }); }
   /** Changes one of her settings. */
   async set(body) { await api.hers('profiles?name=not.is.null', { method: 'PATCH', body, prefer: 'return=minimal' }); await fetchHer(); }
   typed(name, value) {
@@ -383,6 +429,40 @@ class App extends Tracker {
     const u = this.ui, value = n => $(`input[name=${n}]`, u)?.value.trim() || '', post = 'resolution=merge-duplicates,return=minimal';
     switch (a) {
       case 'signup': case 'login': return this.go(a);
+      case 'legal': return this.legal(v);
+      case 'forgot': this.email = value('email') || this.email; return this.go('forgot');
+      case 'send-reset': {
+        const email = value('email');
+        if (!/^\S+@\S+\.\S+$/.test(email)) return this.fail('That email address doesn’t look right.');
+        return this.run(b, async () => { this.email = email; await api.forgot(email); this.go('reset'); });
+      }
+      case 'reset': {
+        const code = value('code').replace(/\D/g, ''), password = $('input[name=password]', u).value;
+        if (code.length < 6) return this.fail('That code looks too short.');
+        if (password.length < 8) return this.fail('Choose a longer password, at least 8 characters.');
+        return this.run(b, async () => { await api.reset(this.email, code, password); this.arrive(await fetchHer(), true); });
+      }
+      // What she agrees to
+      case 'yes-to': this.yes[v] = !this.yes[v]; return b.setAttribute('aria-checked', this.yes[v]);
+      case 'agree':
+        if (!this.yes.age) return this.fail('You need to be at least 16 to use Yules.');
+        if (!this.yes.health) return this.fail('Yules can’t work without this. If you don’t want it, delete your account.');
+        return this.run(b, async () => { await this.decide('health', true); this.arrive(await fetchHer(), !S.her); });
+      case 'choose': this.choice.has(v) ? this.choice.delete(v) : this.choice.add(v); return b.setAttribute('aria-checked', this.choice.has(v));
+      case 'share-this':
+        return this.run(b, async () => {
+          if (expecting()) await api.hers('profiles?name=not.is.null', { method: 'PATCH', body: { share_pregnancy: this.choice.has('pregnancy') }, prefer: 'return=minimal' });
+          await this.decide('sharing', true, [...this.choice].filter(k => k !== 'pregnancy'));
+          if (!S.partner) { S.code = await api.hers('rpc/create_invite', { method: 'POST', body: {} }); this.kv += 7; }
+          await fetchHer();
+          this.tab = 'partner'; this.go('her');
+        });
+      case 'share-nothing':
+        if (!S.partner) { this.tab = 'partner'; return this.go('her'); }
+        return this.run(b, async () => { await this.decide('sharing', false); await fetchHer(); this.tab = 'partner'; this.go('her'); });
+      case 'sharing': this.page = 'sharing'; return this.go('settings');
+      case 'pause': return this.run(b, async () => { await this.set({ paused: !S.her.paused }); this.draw(); });
+      case 'see': return this.run(b, async () => { await this.set(v === 'pregnancy' ? { share_pregnancy: !S.her.shares } : { shares: S.her.sees.includes(v) ? S.her.sees.filter(k => k !== v) : [...S.her.sees, v] }); this.draw(); });
       case 'join': this.be(1); return this.go('join');
       case 'back': this.be(0); return this.go('welcome');
       case 'again': this.go('waiting'); return this.refresh();
@@ -393,14 +473,14 @@ class App extends Tracker {
         if (password.length < 8) return this.fail('Choose a longer password, at least 8 characters.');
         return this.run(b, async () => {
           this.name = name;
-          if (await api.signUp(email, password)) { this.go('setup'); }
+          if (await api.signUp(email, password)) this.arrive(await fetchHer());
           else { this.go('login'); $('input[name=email]', u).value = email; $('.err', u).textContent = 'Check your email, open the link, then sign in here.'; }
         });
       }
       case 'enter':
         return this.run(b, async () => {
           await api.signIn(value('email'), $('input[name=password]', u).value);
-          if (await fetchHer()) this.inside(true); else { this.name ??= S.half; this.go('setup'); }
+          this.arrive(await fetchHer(), true);
         });
       case 'first': { const n = plus(this.first, +v); if (n <= today() && diff(today(), n) < 60) this.first = n; const typed = value('name'); this.draw(); const i = $('input[name=name]', u); if (i) i.value = typed; return; }
       case 'plant': {
@@ -435,7 +515,7 @@ class App extends Tracker {
         this.f = null; return this.go('feel');
       case 'home': this.day = null; return this.go('her');
       case 'mood': this.f.mood = v; this.f.sym = this.f.sym.filter(x => x !== 'flirty'); return this.draw();
-      case 'sym': { const s = this.f.sym, i = s.indexOf(v); i < 0 ? s.push(v) : s.splice(i, 1); b.setAttribute('aria-pressed', i < 0); if (v === 'flirty') { if (i < 0) this.f.mood = 'happy'; this.draw(); } return; }
+      case 'sym': { const s = this.f.sym, i = s.indexOf(v); i < 0 ? s.push(v) : s.splice(i, 1); b.setAttribute('aria-pressed', i < 0); this.showSees(this.f); if (v === 'flirty') { if (i < 0) this.f.mood = 'happy'; this.draw(); } return; }
       case 'save':
         return this.run(b, async () => {
           const synced = await this.change({ do: 'log', day: iso(today()), entry: { ...EMPTY(), ...S.days[iso(today())], ...this.f }, base: { ...S.days[iso(today())], sym: this.f0 } });
@@ -466,7 +546,7 @@ class App extends Tracker {
         });
       // Diary
       case 'set': { const f = b.dataset.f; this.draft[f] = this.draft[f] === v ? null : v; if (f === 'mood') { this.draft.sym = this.draft.sym.filter(x => x !== 'flirty'); return this.draw(); } for (const x of b.parentNode.children) x.setAttribute('aria-pressed', x === b && this.draft[f] === v); return; }
-      case 'body': { const s = this.draft.sym, i = s.indexOf(v); i < 0 ? s.push(v) : s.splice(i, 1); if (v === 'flirty') { if (i < 0) this.draft.mood = 'happy'; return this.draw(); } return b.setAttribute('aria-pressed', i < 0); }
+      case 'body': { const s = this.draft.sym, i = s.indexOf(v); i < 0 ? s.push(v) : s.splice(i, 1); if (v === 'flirty') { if (i < 0) this.draft.mood = 'happy'; return this.draw(); } this.showSees(this.draft); return b.setAttribute('aria-pressed', i < 0); }
       case 'pill': this.draft.pill = !this.draft.pill; return b.setAttribute('aria-checked', this.draft.pill);
       case 'close-day': this.draft = null; return this.go(this.from);
       case 'save-day': {
@@ -505,10 +585,11 @@ class App extends Tracker {
       case 'cheeky':
         return this.run(b, async () => { await api.hers('profiles?name=not.is.null', { method: 'PATCH', body: { cheeky: !S.cheeky }, prefer: 'return=minimal' }); await fetchHer(); b.setAttribute('aria-checked', S.cheeky); });
       case 'code':
+        if (!agreed('sharing')) { this.choice = null; return this.go('choose'); }
         return this.run(b, async () => { S.code = await api.hers('rpc/create_invite', { method: 'POST', body: {} }); this.kv += 7; this.draw(); });
       case 'share': return void native('share', `Your secret code for Yules: ${S.code}\nIt works once, for 24 hours.`);
       case 'remove':
-        return this.run(b, async () => { await api.hers('partners?name=not.is.null', { method: 'DELETE' }); S.partner = null; S.code = null; this.draw(); fetchHer().catch(() => {}); });
+        return this.run(b, async () => { await api.hers('partners?name=not.is.null', { method: 'DELETE' }); S.partner = null; S.code = null; S.consent = { ...S.consent, sharing: null }; this.draw(); fetchHer().catch(() => {}); });
       case 'poke': return this.perform();
       case 'undone': S.done.tips = S.done.tips.filter(t => t !== this.mission); save('done', S.done); return this.him();
       case 'tip': this.ti++; return this.him();

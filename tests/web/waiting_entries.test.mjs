@@ -134,7 +134,7 @@ test('more than 1,000 days are loaded and exported, also with something still wa
     if (path.includes('/day_logs')) { const from = /day=lt\.([\d-]+)/.exec(path)?.[1]; return [200, all.filter(d => !from || d.day < from).slice(0, 1000)]; }
     if (path.includes('/profiles')) return [200, [{ name: 'Ana', cycle_length: 28, period_length: 5, cheeky: true, learns: true, reminders: {}, theme: 'mood' }]];
     if (path.includes('/periods')) return [200, [{ start_date: '2026-12-20', end_date: null }]];
-    if (path.includes('/partners') || path.includes('my_week')) {
+    if (path.includes('/partners') || path.includes('my_week') || path.includes('/consents')) {
       if (path.includes('my_week')) page.run(`S.outbox.push(${JSON.stringify(entry(5, { day: at(0), set: { mood: 'happy' } }))})`);   // written down while loading
       return [200, []];
     }
